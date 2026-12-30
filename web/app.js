@@ -8,6 +8,8 @@ import { prepararPruebas } from './grabar.js';
 import { CASILLAS, PARESIA_MAX, PREPONDERANCIA_MAX, contar, culminar, irrigacion, jongkees, promediar, puntos, unir } from './medidas.js';
 import { DER, IZQ, OSCURO, equis, faseLenta, latidoTipico, mapaMirada, mariposa, preparar, trazado } from './dibujos.js';
 import { hacerInforme } from './informe.js';
+import { esIOS, ofrecerInstalar, vigilarVersion } from './actualizar.js';
+import { VERSION } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video'), encima = $('encima');
@@ -742,7 +744,12 @@ $('guardar').onclick = () => {
   }
   bajar(new Blob([filas.join('\n')], { type: 'text/csv' }), `${prueba?.tipo ?? 'movimientos-oculares'}.csv`);
 };
-function bajar(b, nombre) {
+async function bajar(b, nombre) {
+  // Instalada en el iPhone no hay descargas: se ofrece guardar o enviar.
+  const f = new File([b], nombre, { type: b.type });
+  if (esIOS && navigator.canShare?.({ files: [f] })) {
+    try { return void (await navigator.share({ files: [f] })); } catch (e) { if (e.name === 'AbortError') return; }
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(b);
   a.download = nombre;
@@ -931,4 +938,7 @@ new ResizeObserver(([e]) => {
   mostrar(video.currentTime);
 }).observe(document.querySelector('main'));
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);
+$('version').textContent = VERSION.fecha ? `Versión ${VERSION.commit} · ${VERSION.fecha}` : 'Versión local';
+ofrecerInstalar($('instalar'), $('instalar-ya'), $('instalar-como'));
+// Solo se recarga en la portada, sin nada abierto ni una calórica a medias.
+vigilarVersion(() => $('vacio').hidden || analizando || document.querySelector('dialog[open]') || !$('escenario').hidden || Object.keys(calor).length > 0).catch(console.warn);

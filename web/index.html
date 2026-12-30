@@ -6,6 +6,8 @@
 <title>Movimientos oculares</title>
 <meta name="theme-color" content="#14181d">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icono-180.png">
+<meta name="apple-mobile-web-app-title" content="Ojos">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -24,7 +26,8 @@
       <p class="grande">O abre un video ya grabado</p>
       <p>Con el botón de arriba, o arrastrándolo aquí.</p>
     </div>
-    <p class="suave">El análisis se hace en este equipo. El video no se sube a ninguna parte.</p>
+    <div id="instalar" class="barra" hidden><button id="instalar-ya" class="boton" hidden>Instalar la app</button><span id="instalar-como" class="suave"></span></div>
+    <p class="suave">El análisis se hace en este equipo. El video no se sube a ninguna parte. <span id="version"></span></p>
   </section>
   <section id="calorica" hidden>
     <h2 class="nombre-prueba">Prueba calórica</h2>

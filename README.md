@@ -34,6 +34,7 @@ El modo máscara usa otras dos redes: una ubica el ojo (`web/modelo.bin`) y otra
 ```sh
 scripts/construir.sh   # compila web/cara.wasm (Clang 22)
 scripts/servir.sh      # http://localhost:8790
+scripts/publicar.sh    # publica web/ en GitHub Pages
 ```
 
 ## Licencia
