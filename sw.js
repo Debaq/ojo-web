@@ -1,21 +1,21 @@
-// Sin internet: primero la red y, si no hay, la copia guardada.
-const CACHE = 'ojo-web-9';
-const ARCHIVOS = ['./', 'index.html', 'app.css', 'app.js', 'red.js', 'cara.js', 'nistagmo.js', 'cara.wasm', 'cara.bin', 'mp4.js', 'analista.js', 'pruebas.js', 'grabar.js', 'fino.js', 'medidas.js', 'dibujos.js', 'informe.js', 'icono.svg', 'manifest.webmanifest'];
-const OPCIONALES = ['ojo.wasm', 'modelo.bin', 'pupila.bin']; // modo máscara: puede no venir
-self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS).then(() => Promise.allSettled(OPCIONALES.map((x) => c.add(x))))).then(() => self.skipWaiting())));
-self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((n) => Promise.all(n.filter((x) => x.startsWith('ojo-web') && x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
+// Guarda la app completa para usarla sin internet. Cada versión va entera en su propia copia: nunca se mezclan archivos.
+// `scripts/publicar.sh` llena la versión y la lista de archivos con sus huellas.
+const VERSION = '3b12b17-7084e145';
+const ARCHIVOS = {"actualizar.js": "sha256-parjOG5x85SDyfkRDBpF0Hn3YaA7dBWl5sqKfhlchqY=", "analista.js": "sha256-ByKvEm70GUDbjvjcRrCEuJocaXTCClm93xRi0IQLHFc=", "app.css": "sha256-RgyrmK2gTc8aY3fIBz3XLAliuS5tPE/C1hLgfcVpJoU=", "app.js": "sha256-iR+EefufI67qB5EUhPSOO0JZ2tGXU1FjUgVYJi2MnNk=", "cara.bin": "sha256-PaZQbLY2XeXUuLwwCWgwXaOK/EWxQ8XiPTf1G79zdUY=", "cara.js": "sha256-EP8/UKHjuHzkdkeeqbtwvBZSJDrhWrmtjLhayd2eMFs=", "cara.wasm": "sha256-0vS/VsqQJKvhGxjC7sJRHzWNPsuG0OGDA5aTKYqrR20=", "dibujos.js": "sha256-T+CcT/ZE9+0ygrJxezKH26O0N12f5A4mTydRHbBnm5I=", "fino.js": "sha256-5MplfZ8P9prB2Bb6RtSYqFH0+pceFDly5AOLZQUlEdI=", "grabar.js": "sha256-fTg+6goZ83EbBobJoETiTmSGPxqkwTaKKWlFma2Q/Us=", "icono-180.png": "sha256-6ERazWhyLqFYfzwABjmnq44ZliNHGyJ2vSH6k2lzVjw=", "icono-192.png": "sha256-PTL4RYN0u246k2w9oURZxsscmQVvvxfKFArEmMJ74UY=", "icono-512.png": "sha256-Zvso0F9dtb2C4+PpeANqkENYIx38Zmt+Ijp4mEciA6Q=", "icono.svg": "sha256-QvpRRo9L787Tyw7Ilr0YT7q6cnsl3/4Qc4R57jUvj+A=", "index.html": "sha256-ZJBTD5vDOOqFsk4wpNNaNXD5vR8d5GB6ineFsq+uOfg=", "informe.js": "sha256-A7/2+kVccoODhvkXrVpgFcns4ydJzzbpoj88gwOQiuY=", "manifest.webmanifest": "sha256-LRrrIHidFI7YUyPsxKkWSXcECarAlWHU+9PCIiAIOAQ=", "medidas.js": "sha256-vPiXcFIwv6PnVwNLPv25y5IqnmAFWKdMnb+TmroDUcU=", "modelo.bin": "sha256-i4UNlpNLAE9QRxQw8a7GGK07Tw46fgz36DuQHfP7BVo=", "mp4.js": "sha256-3LJ+AXxzdq8S3CtcDX+AHyMWvsnCw9lE7dRWf0tC05s=", "nistagmo.js": "sha256-G1K+10n6VeG2+taAf86gTsKPbB6Jni8TxmPASWZSPq4=", "ojo.wasm": "sha256-0AGYaA2Wh9EOEzDAN5VUSfZV0lzIDS8L9nKMIOCOufE=", "pruebas.js": "sha256-mGiFZkOfU1jSan5n5bua7ZBXx5roMpdnsr4LLt1tjck=", "pupila.bin": "sha256-M/yuZY4nXyDHk/H5Jc77bOiuIjZznpOQpxQhp9iTi7U=", "red.js": "sha256-bYANzMhA4INsCMEZPjfLlEcT9WbIEV82MngCePAAUz4=", "version.js": "sha256-hsZZvRJzbL81G6pdljvfdr1FQZriRKm85oJQ2Gblq/o=", "./": "sha256-ZJBTD5vDOOqFsk4wpNNaNXD5vR8d5GB6ineFsq+uOfg="};
+const COPIA = `ojo-web-${VERSION}`;
+
+self.addEventListener('install', (e) => e.waitUntil((async () => {
+  const c = await caches.open(COPIA);
+  // Con la huella, un archivo que todavía llega de la versión anterior hace fallar la instalación y se reintenta después.
+  await c.addAll(Object.entries(ARCHIVOS).map(([u, integrity]) => new Request(u, { cache: 'reload', integrity })));
+})()));
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  for (const n of await caches.keys()) if (n.startsWith('ojo-web') && n !== COPIA) await caches.delete(n);
+  await self.clients.claim();
+})()));
+// La versión nueva espera hasta que la página avise que no está ocupada.
+self.addEventListener('message', (e) => { if (e.data === 'activar') self.skipWaiting(); });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith((async () => {
-    const c = await caches.open(CACHE);
-    try {
-      const r = await fetch(e.request);
-      if (r.ok) c.put(e.request, r.clone());
-      return r;
-    } catch (err) {
-      const r = await c.match(e.request, { ignoreSearch: true });
-      if (r) return r;
-      throw err;
-    }
-  })());
+  e.respondWith(caches.open(COPIA).then((c) => c.match(e.request, { ignoreSearch: true })).then((r) => r ?? fetch(e.request)));
 });
