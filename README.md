@@ -12,7 +12,7 @@ Todo corre en el equipo. El video no se sube a ninguna parte.
 - **Pendular**: seguimiento de un punto a 0,2 y 0,4 Hz, con ganancia.
 - **Sacadas**: amplitud alcanzada.
 
-También analiza videos ya grabados donde se vea toda la cara (MP4 o MOV de preferencia). Entrega dirección, frecuencia y velocidad de fase lenta, el trazado de ambos ojos y los datos en CSV.
+También analiza videos ya grabados (MP4 o MOV de preferencia): con toda la cara a la vista, o de máscara (VNG), con un ojo en cada mitad de la imagen. El modo se elige solo y se puede cambiar bajo el video. Entrega dirección, frecuencia y velocidad de fase lenta, el trazado de ambos ojos y los datos en CSV.
 
 Los grados son aproximados: se calculan con el tamaño del iris, sin calibración. A 30 cuadros por segundo detecta nistagmos de hasta unos 3 Hz.
 
@@ -25,7 +25,7 @@ La red que ubica la cara y el iris (478 puntos, pesos de MediaPipe FaceLandmarke
 - `cara.js` y `fino.js`: posición del ojo. La red sirve de guía y la medida horizontal sale del borde del iris y del registro de la piel que lo rodea.
 - `nistagmo.js`: latidos y fase lenta.
 
-El modo para videos de máscara usa otros pesos, que no se incluyen.
+El modo máscara usa otras dos redes: una ubica el ojo (`web/modelo.bin`) y otra da el centro de la pupila (`web/pupila.bin`). Van compiladas en `web/ojo.wasm`.
 
 ```sh
 scripts/construir.sh   # compila web/cara.wasm (Clang 22)
