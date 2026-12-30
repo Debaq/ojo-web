@@ -2,11 +2,11 @@
 const ESPERA_S = 0.8; // inicio de cada parte que no se mide: el ojo recién llega
 
 export const PRUEBAS = {
-  espontaneo: { nombre: 'Espontáneo', que: 'Mirando un punto y sin punto. 30 s', ayuda: 'Primero se mira el punto; después desaparece y se sigue mirando al frente.' },
-  mirada: { nombre: 'Posiciones de la mirada', que: 'Centro, derecha, izquierda, arriba y abajo. 40 s', ayuda: 'La cabeza queda quieta. En cada flecha, los ojos miran hacia ese lado, más allá del borde del teléfono.' },
-  optocinetico: { nombre: 'Optocinético', que: 'Barras a la derecha y a la izquierda. 32 s', ayuda: 'Se miran las barras al centro de la pantalla, sin elegir una para seguirla hasta el borde.' },
-  pendular: { nombre: 'Pendular', que: 'Seguir un punto que va y viene. 28 s', ayuda: 'Se sigue el punto con los ojos, sin mover la cabeza.' },
-  sacadas: { nombre: 'Sacadas', que: 'Mirar un punto que salta. 30 s', ayuda: 'Se mira el punto lo antes posible cada vez que cambia de lugar.' },
+  espontaneo: { nombre: 'Espontáneo', que: '30 s · con y sin punto', ayuda: 'Primero se mira el punto; después desaparece y se sigue mirando al frente.' },
+  mirada: { nombre: 'Posiciones de mirada', que: '40 s · centro y cuatro lados', ayuda: 'La cabeza queda quieta. En cada flecha, los ojos miran hacia ese lado, más allá del borde del teléfono.' },
+  optocinetico: { nombre: 'Optocinético', que: '32 s · barras a ambos lados', ayuda: 'Se miran las barras al centro de la pantalla, sin elegir una para seguirla hasta el borde.' },
+  pendular: { nombre: 'Pendular', que: '28 s · seguir un punto', ayuda: 'Se sigue el punto con los ojos, sin mover la cabeza.' },
+  sacadas: { nombre: 'Sacadas', que: '30 s · un punto que salta', ayuda: 'Se mira el punto lo antes posible cada vez que cambia de lugar.' },
 };
 
 /** Partes de una prueba, con sus tiempos en s desde el inicio de la grabación. `medio`: medio ancho de la pantalla en grados. */
