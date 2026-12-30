@@ -1,0 +1,19 @@
+.blood/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+/ojo
+# No se publican
+/videos/
+/NOTAS.md
+/pupila.blood
+/prueba_pupila.blood
+/web.blood
+/main.blood
+/web/ojo.wasm
+/web/modelo.bin
+/web/pupila.bin

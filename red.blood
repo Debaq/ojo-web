@@ -1,0 +1,389 @@
+namespace ojo.red
+
+// Red que ubica el iris (centro y radio) en una imagen gris. Solo los numeros
+// vienen del .bin; la receta esta en `Red.correr`. Tensores CHW: un plano por
+// canal, con paso multiplo de 16 para leer de a 16 pixeles sin bordes.
+
+const CAPAS: u64 = 24
+/// Tipo por capa: 0 = 3x3 completa, 1 = 3x3 por canal, 2 = 1x1.
+const TIPO: [u64; 24] = [0, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 2]
+const ENT: [u64; 24] = [1, 16, 16, 32, 32, 32, 32, 64, 64, 64, 64, 64, 64, 96, 96, 96, 96, 160, 160, 96, 96, 48, 48, 32]
+const SAL: [u64; 24] = [16, 16, 32, 32, 32, 32, 64, 64, 64, 64, 64, 64, 96, 96, 96, 96, 96, 160, 64, 96, 48, 48, 32, 4]
+
+pub struct NoEsModelo { motivo: str }
+
+/// Tensor reutilizable.
+pub struct T {
+    pub c: u64 = 0
+    pub h: u64 = 0
+    pub w: u64 = 0
+    pub s: u64 = 0
+    pub d: Vec<f32> = []
+}
+
+pub fn a16(n: u64) -> u64 { (n + 15) / 16 * 16 }
+
+pub fn crecer(mut v: Vec<f32>, n: u64) {
+    if v.len() < n { v = Vec.filled(n, 0.0) }
+}
+
+pub fn T.forma(mut t: T, c: u64, h: u64, w: u64) {
+    t.c = c
+    t.h = h
+    t.w = w
+    t.s = a16(h * w)
+    crecer(mut t.d, c * t.s)
+}
+
+/// Memoria de trabajo de la convolucion por canal.
+pub struct Taller {
+    pad: Vec<f32> = []
+    fuente: Vec<f32> = []
+    acc: Vec<f32> = []
+}
+
+pub struct Red {
+    priv p: Vec<f32>
+    priv off: Vec<u64>
+    priv taller: Taller
+    priv m: Vec<T>
+}
+
+/// Iris hallado, en pixeles de la entrada. `conf` va de 0 a 1.
+@derive(Copy)
+pub struct Iris {
+    pub conf: f32
+    pub cx: f32
+    pub cy: f32
+    pub r: f32
+}
+
+pub fn Red.leer(b: [u8]) -> Red fails { NoEsModelo } {
+    if b.len() < 12 || b[0] != 'S' || b[1] != 'O' || b[2] != 'J' || b[3] != 'O' {
+        fail NoEsModelo { motivo: "no es un modelo de ojo" }
+    }
+    let ver = std.bytes.load_u32_le(b, 4)
+    if ver != 2 { fail NoEsModelo { motivo: "version de modelo no soportada: ${ver}" } }
+    let n = std.bytes.load_u32_le(b, 8).to_u64()
+    let off: Vec<u64> = []
+    let k: u64 = 0
+    for i in 0..CAPAS {
+        off.push(k)
+        let pesos = if TIPO[i] == 0 { SAL[i] * ENT[i] * 9 } else if TIPO[i] == 1 { SAL[i] * 9 } else { SAL[i] * ENT[i] }
+        k += pesos
+        off.push(k)
+        k += SAL[i]
+    }
+    if n != k || b.len() != 12 + 4 * n {
+        fail NoEsModelo { motivo: "el modelo trae ${n} numeros y se esperaban ${k}" }
+    }
+    let p: Vec<f32> = Vec.with_capacity(n)
+    for i in 0..n { p.push(std.f32.from_bits(std.bytes.load_u32_le(b, 12 + 4 * i))) }
+    let m: Vec<T> = []
+    for _ in 0..CAPAS { m.push(T {}) }
+    Red { p, off, taller: Taller {}, m }
+}
+
+/// acc + w * v. WebAssembly no tiene FMA: alli se multiplica y suma.
+@inline
+pub fn mas(w: simd<f32, 8>, v: simd<f32, 8>, acc: simd<f32, 8>) -> simd<f32, 8> {
+    if std.os.target() is .Wasm { w * v + acc } else { std.simd.f32x8.fma(w, v, acc) }
+}
+
+/// Conv 1x1: sal[o][p] = b[o] + suma_i w[o][i] * ent[i][p]. De a 4 canales x 16 pixeles.
+@overflow(wrap)
+pub fn mezclar(ent: [f32], ent_s: u64, ci: u64, w: [f32], b: [f32], co: u64, mut sal: Vec<f32>, sal_s: u64, n: u64, relu: bool) {
+    let n16 = a16(n)
+    let cero = std.simd.f32x8.splat(0.0)
+    let o0: u64 = 0
+    while o0 < co {
+        // recortes hechos una vez: adentro del bucle ya no hay limites que revisar
+        let wa = w[o0 * ci..o0 * ci + ci]
+        let wb = w[(o0 + 1) * ci..(o0 + 1) * ci + ci]
+        let wc = w[(o0 + 2) * ci..(o0 + 2) * ci + ci]
+        let wd = w[(o0 + 3) * ci..(o0 + 3) * ci + ci]
+        let p0: u64 = 0
+        while p0 < n16 {
+            let a0 = std.simd.f32x8.splat(b[o0])
+            let a1 = a0
+            let b0 = std.simd.f32x8.splat(b[o0 + 1])
+            let b1 = b0
+            let c0 = std.simd.f32x8.splat(b[o0 + 2])
+            let c1 = c0
+            let d0 = std.simd.f32x8.splat(b[o0 + 3])
+            let d1 = d0
+            for i in 0..ci {
+                let tramo = ent[i * ent_s + p0..i * ent_s + p0 + 16]
+                let v0 = std.simd.f32x8.load_slice(tramo, 0)
+                let v1 = std.simd.f32x8.load_slice(tramo, 8)
+                let xa = std.simd.f32x8.splat(wa[i])
+                a0 = mas(xa, v0, a0)
+                a1 = mas(xa, v1, a1)
+                let xb = std.simd.f32x8.splat(wb[i])
+                b0 = mas(xb, v0, b0)
+                b1 = mas(xb, v1, b1)
+                let xc = std.simd.f32x8.splat(wc[i])
+                c0 = mas(xc, v0, c0)
+                c1 = mas(xc, v1, c1)
+                let xd = std.simd.f32x8.splat(wd[i])
+                d0 = mas(xd, v0, d0)
+                d1 = mas(xd, v1, d1)
+            }
+            if relu {
+                a0 = std.simd.f32x8.max(a0, cero)
+                a1 = std.simd.f32x8.max(a1, cero)
+                b0 = std.simd.f32x8.max(b0, cero)
+                b1 = std.simd.f32x8.max(b1, cero)
+                c0 = std.simd.f32x8.max(c0, cero)
+                c1 = std.simd.f32x8.max(c1, cero)
+                d0 = std.simd.f32x8.max(d0, cero)
+                d1 = std.simd.f32x8.max(d1, cero)
+            }
+            let q = o0 * sal_s + p0
+            let sv = sal.view_of_mut()
+            std.simd.f32x8.store_slice(a0, mut sv, q)
+            std.simd.f32x8.store_slice(a1, mut sv, q + 8)
+            std.simd.f32x8.store_slice(b0, mut sv, q + sal_s)
+            std.simd.f32x8.store_slice(b1, mut sv, q + sal_s + 8)
+            std.simd.f32x8.store_slice(c0, mut sv, q + 2 * sal_s)
+            std.simd.f32x8.store_slice(c1, mut sv, q + 2 * sal_s + 8)
+            std.simd.f32x8.store_slice(d0, mut sv, q + 3 * sal_s)
+            std.simd.f32x8.store_slice(d1, mut sv, q + 3 * sal_s + 8)
+            p0 += 16
+        }
+        o0 += 4
+    }
+}
+
+priv fn punto(a: T, w: [f32], b: [f32], mut o: T, relu: bool) {
+    let co = b.len()
+    o.forma(co, a.h, a.w)
+    mezclar(a.d, a.s, a.c, w, b, co, mut o.d, o.s, a.h * a.w, relu)
+}
+
+/// Primera capa: 3x3 completa, paso 2, 1 -> 16 canales. Un plano por posicion del kernel.
+priv fn entrada(img: [f32], h: u64, w: u64, wt: [f32], b: [f32], mut cols: T, mut o: T) {
+    let ho = h / 2
+    let wo = w / 2
+    cols.forma(9, ho, wo)
+    for t in 0u64..9 {
+        let ky = t / 3
+        let kx = t % 3
+        for y in 0..ho {
+            let q = t * cols.s + y * wo
+            let iy = 2 * y + ky
+            for x in 0..wo {
+                let ix = 2 * x + kx
+                // iy, ix van corridos en 1: 0 y el maximo caen fuera de la imagen
+                let fuera = iy == 0 || iy > h || ix == 0 || ix > w
+                cols.d[q + x] = if fuera { 0.0 } else { img[(iy - 1) * w + ix - 1] / 255.0 - 0.5 }
+            }
+        }
+    }
+    o.forma(16, ho, wo)
+    mezclar(cols.d, cols.s, 9, wt, b, 16, mut o.d, o.s, ho * wo, true)
+}
+
+/// Conv 3x3 por canal con paso `s` (1 o 2), dilatacion y borde `d`; ReLU si `relu`.
+/// Con paso 2 la fuente se separa en 4 fases par/impar, asi cada posicion del
+/// kernel es una lectura contigua.
+@overflow(wrap)
+pub fn por_canal(a: T, wt: [f32], b: [f32], s: u64, d: u64, relu: bool, mut o: T, mut e: Taller) {
+    let h = a.h
+    let w = a.w
+    let ho = (h - 1) / s + 1
+    let wo = (w - 1) / s + 1
+    o.forma(a.c, ho, wo)
+    let hp = h + 2 * d
+    let wp = w + 2 * d
+    let wq = if s == 1 { wp } else { (wp + 1) / 2 }
+    let hq = if s == 1 { hp } else { (hp + 1) / 2 }
+    let fase = hq * wq
+    let off: [u64; 9] = [0; 9]
+    let max_off: u64 = 0
+    for t in 0u64..9 {
+        let ky = t / 3 * d
+        let kx = t % 3 * d
+        off[t] = if s == 1 { ky * wq + kx } else { (ky % 2 * 2 + kx % 2) * fase + ky / 2 * wq + kx / 2 }
+        if off[t] > max_off { max_off = off[t] }
+    }
+    let n8 = (ho * wq + 7) / 8 * 8
+    let total = max_off + n8 + 8
+    let n_fuente = if s == 1 { fase } else { 4 * fase }
+    if n_fuente > total { total = n_fuente }
+    crecer(mut e.pad, hp * wp)
+    crecer(mut e.fuente, total)
+    crecer(mut e.acc, n8)
+    let pv = e.pad.view_of_mut()
+    std.slice.fill(mut pv, 0.0)
+    let fv = e.fuente.view_of_mut()
+    std.slice.fill(mut fv, 0.0)
+    for c in 0..a.c {
+        for y in 0..h {
+            let q = (y + d) * wp + d
+            let fila = a.d.view_of()[c * a.s + y * w..c * a.s + (y + 1) * w]
+            if s == 1 {
+                let _ = std.slice.copy_from(mut e.fuente.slice_mut(q, q + w), fila)
+            } else {
+                let _ = std.slice.copy_from(mut e.pad.slice_mut(q, q + w), fila)
+            }
+        }
+        if s == 2 {
+            for yy in 0..hp {
+                // wp es par: w es par y el borde suma 2 * d
+                let q = yy % 2 * 2 * fase + yy / 2 * wq
+                let fila = e.pad.view_of()[yy * wp..yy * wp + 2 * wq]
+                let pares = e.fuente.slice_mut(q, q + wq)
+                for j in 0..wq { pares[j] = fila[2 * j] }
+                let impares = e.fuente.slice_mut(q + fase, q + fase + wq)
+                for j in 0..wq { impares[j] = fila[2 * j + 1] }
+            }
+        }
+        acumular(e.fuente, off, wt[c * 9..c * 9 + 9], b[c], n8, relu, mut e.acc)
+        for y in 0..ho {
+            let q = c * o.s + y * wo
+            let _ = std.slice.copy_from(mut o.d.slice_mut(q, q + wo), e.acc.view_of()[y * wq..y * wq + wo])
+        }
+    }
+}
+
+/// acc[q] = b + suma_t k[t] * src[q + off[t]], 8 pixeles a la vez; ReLU si `relu`.
+@overflow(wrap)
+priv fn acumular(src: [f32], off: [u64; 9], k: [f32], b: f32, n8: u64, relu: bool, mut acc: Vec<f32>) {
+    let piso = std.simd.f32x8.splat(if relu { 0.0 } else { std.f32.NEG_INFINITY })
+    let k0 = std.simd.f32x8.splat(k[0])
+    let k1 = std.simd.f32x8.splat(k[1])
+    let k2 = std.simd.f32x8.splat(k[2])
+    let k3 = std.simd.f32x8.splat(k[3])
+    let k4 = std.simd.f32x8.splat(k[4])
+    let k5 = std.simd.f32x8.splat(k[5])
+    let k6 = std.simd.f32x8.splat(k[6])
+    let k7 = std.simd.f32x8.splat(k[7])
+    let k8 = std.simd.f32x8.splat(k[8])
+    let sesgo = std.simd.f32x8.splat(b)
+    let s0 = src[off[0]..off[0] + n8]
+    let s1 = src[off[1]..off[1] + n8]
+    let s2 = src[off[2]..off[2] + n8]
+    let s3 = src[off[3]..off[3] + n8]
+    let s4 = src[off[4]..off[4] + n8]
+    let s5 = src[off[5]..off[5] + n8]
+    let s6 = src[off[6]..off[6] + n8]
+    let s7 = src[off[7]..off[7] + n8]
+    let s8 = src[off[8]..off[8] + n8]
+    let av = acc.slice_mut(0, n8)
+    let q: u64 = 0
+    while q < n8 {
+        let v = mas(k0, std.simd.f32x8.load_slice(s0, q), sesgo)
+        v = mas(k1, std.simd.f32x8.load_slice(s1, q), v)
+        v = mas(k2, std.simd.f32x8.load_slice(s2, q), v)
+        v = mas(k3, std.simd.f32x8.load_slice(s3, q), v)
+        v = mas(k4, std.simd.f32x8.load_slice(s4, q), v)
+        v = mas(k5, std.simd.f32x8.load_slice(s5, q), v)
+        v = mas(k6, std.simd.f32x8.load_slice(s6, q), v)
+        v = mas(k7, std.simd.f32x8.load_slice(s7, q), v)
+        v = mas(k8, std.simd.f32x8.load_slice(s8, q), v)
+        std.simd.f32x8.store_slice(std.simd.f32x8.max(v, piso), mut av, q)
+        q += 8
+    }
+}
+
+/// Sube `a` al doble (vecino mas cercano) y pega `atajo` detras.
+@overflow(wrap)
+priv fn ampliar(a: T, atajo: T, mut o: T) {
+    let h = atajo.h
+    let w = atajo.w
+    o.forma(a.c + atajo.c, h, w)
+    for c in 0..a.c {
+        for y in 0..h {
+            let e = c * a.s + y / 2 * a.w
+            let q = c * o.s + y * w
+            let fila = a.d.view_of()[e..e + a.w]
+            let sal = o.d.slice_mut(q, q + 2 * a.w)
+            for x in 0..a.w {
+                sal[2 * x] = fila[x]
+                sal[2 * x + 1] = fila[x]
+            }
+        }
+    }
+    for c in 0..atajo.c {
+        let q = (a.c + c) * o.s
+        let _ = std.slice.copy_from(mut o.d.slice_mut(q, q + h * w), atajo.d.view_of()[c * atajo.s..c * atajo.s + h * w])
+    }
+}
+
+priv fn sacar(mut m: Vec<T>, i: u64) -> T { std.mem.replace(mut m[i], T {}) }
+
+/// Capa por canal `l` seguida de la 1x1 `l + 1`: m[de] -> m[a].
+priv fn Red.bloque(mut r: Red, l: u64, de: u64, a: u64, s: u64, d: u64) {
+    let tmp = sacar(mut r.m, 22)
+    let sal = sacar(mut r.m, a)
+    let c1 = r.off[2 * l + 1]
+    let p1 = r.off[2 * l + 2]
+    let c2 = r.off[2 * l + 3]
+    let p = r.p.view_of()
+    por_canal(r.m[de], p[r.off[2 * l]..c1], p[c1..p1], s, d, true, mut tmp, mut r.taller)
+    punto(tmp, p[p1..c2], p[c2..c2 + SAL[l + 1]], mut sal, true)
+    r.m[22] = tmp
+    r.m[a] = sal
+}
+
+priv fn Red.subir(mut r: Red, de: u64, atajo: u64, a: u64) {
+    let o = sacar(mut r.m, a)
+    ampliar(r.m[de], r.m[atajo], mut o)
+    r.m[a] = o
+}
+
+/// Corre la red sobre una imagen gris 0..255 de `h` x `w` (multiplos de 16).
+pub fn Red.correr(mut r: Red, img: [f32], h: u64, w: u64) requires h > 0 && w > 0 && h % 16 == 0 && w % 16 == 0 && img.len == h * w {
+    let cols = sacar(mut r.m, 22)
+    let o = sacar(mut r.m, 1)
+    let p = r.p.view_of()
+    entrada(img, h, w, p[0..r.off[1]], p[r.off[1]..r.off[2]], mut cols, mut o)
+    r.m[22] = cols
+    r.m[1] = o
+    r.bloque(1, 1, 3, 2, 1)
+    r.bloque(3, 3, 5, 1, 1)
+    r.bloque(5, 5, 7, 2, 1)
+    r.bloque(7, 7, 9, 1, 1)
+    r.bloque(9, 9, 11, 1, 2)
+    r.bloque(11, 11, 13, 2, 1)
+    r.bloque(13, 13, 15, 1, 2)
+    r.bloque(15, 15, 17, 1, 4)
+    r.subir(17, 11, 18)
+    r.bloque(17, 18, 19, 1, 1)
+    r.subir(19, 5, 20)
+    r.bloque(19, 20, 21, 1, 1)
+    r.bloque(21, 21, 16, 1, 1)
+    let sal = sacar(mut r.m, 23)
+    let q = r.p.view_of()
+    punto(r.m[16], q[r.off[46]..r.off[47]], q[r.off[47]..r.off[47] + 4], mut sal, false)
+    r.m[23] = sal
+}
+
+/// Mapa de salida: canal 0 = logit del centro, 1 y 2 = ajuste fino, 3 = radio / 16.
+pub fn Red.mapa(r: Red, canal: u64, y: u64, x: u64) -> f32 {
+    r.m[23].d[canal * r.m[23].s + y * r.m[23].w + x]
+}
+
+/// Mejor candidato a iris del ultimo `correr`.
+pub fn Red.iris(r: Red) -> Iris {
+    let mejor = r.mapa(0, 0, 0)
+    let my: u64 = 0
+    let mx: u64 = 0
+    for y in 0..r.m[23].h {
+        for x in 0..r.m[23].w {
+            let v = r.mapa(0, y, x)
+            if v > mejor {
+                mejor = v
+                my = y
+                mx = x
+            }
+        }
+    }
+    Iris {
+        conf: 1.0 / (1.0 + std.f32.exp(-mejor))
+        cx: (mx.to_f32() + r.mapa(1, my, mx)) * 4.0
+        cy: (my.to_f32() + r.mapa(2, my, mx)) * 4.0
+        r: r.mapa(3, my, mx) * 16.0
+    }
+}

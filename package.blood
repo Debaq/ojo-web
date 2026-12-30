@@ -1,0 +1,6 @@
+Package {
+    name: "ojo"
+    version: "0.1.0"
+    entry: "ojo.main"
+    ffi: Ffi { symbols: ["ojo_abrir", "ojo_buscar", "pupila_abrir", "pupila_buscar", "cara_abrir", "cara_buscar"] }
+}

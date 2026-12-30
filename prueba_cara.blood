@@ -1,0 +1,45 @@
+namespace ojo.prueba_cara
+
+// Compara la red de la cara con el motor de Google (LiteRT) y la mide.
+//   blood run --release ojo.prueba_cara -- cara.bin cara.ref
+
+priv fn f32s(b: [u8], at: u64, n: u64) -> Vec<f32> {
+    [std.f32.from_bits(std.bytes.load_u32_le(b, at + 4 * i)) for i in 0..n]
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, ojo.cara.NoEsModelo } {
+    let args = std.os.args()
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("uso: prueba_cara cara.bin cara.ref")
+        return 2
+    }
+    let red = ojo.cara.Cara.leer(std.sys.Fs.read(args[0])?)?
+    let b = std.sys.Fs.read(args[1])?
+    let ni: u64 = 256 * 256 * 3
+    let np: u64 = 478 * 3
+    let k: u64 = 4
+    let peor: f32 = 0.0
+    for _ in 0..std.bytes.load_u32_le(b, 0).to_u64() {
+        let img = f32s(b, k, ni)
+        let esp = f32s(b, k + 4 * ni, np + 1)
+        k += 4 * (ni + np + 1)
+        red.correr(img)
+        let d: f32 = (red.presencia - esp[np]).abs()
+        for i in 0..np {
+            let e = (red.puntos[i] - esp[i]).abs()
+            if !(e <= d) { d = e }
+        }
+        std.sys.Stdio.write_out("diferencia maxima ${d}\n")?
+        if !(d <= peor) { peor = d }
+    }
+    let img = f32s(b, 4, ni)
+    let v: Vec<f64> = []
+    for _ in 0u64..200 {
+        let t = std.perf.now_ns()
+        red.correr(img)
+        v.push((std.perf.now_ns() - t).to_f64() / 1000000.0)
+    }
+    v.sort()
+    std.sys.Stdio.write_out("mediana ${v[100]} ms, minimo ${v[0]} ms\n")?
+    if peor < 0.01 { 0 } else { 1 }
+}

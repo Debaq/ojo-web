@@ -1,0 +1,232 @@
+namespace ojo.cara
+
+// Red de MediaPipe (Apache-2.0) que ubica 478 puntos de la cara, iris incluido,
+// en un recorte RGB de 256 x 256. Los pesos salen de scripts/exportar_cara.py.
+//
+// Siete etapas; cada una baja a la mitad (menos la primera) y sigue con 4
+// bloques: 1x1 a `medio` canales, 3x3 por canal, 1x1 de vuelta, suma y PReLU.
+
+pub const LADO: u64 = 256
+pub const PUNTOS: u64 = 478
+const N: u64 = 1200235
+const ANCHO: [u64; 7] = [16, 32, 64, 128, 128, 128, 128]
+const MEDIO: [u64; 7] = [8, 16, 32, 64, 64, 64, 64]
+
+pub struct NoEsModelo { motivo: str }
+
+pub struct Cara {
+    priv p: Vec<f32>
+    priv x: ojo.red.T
+    priv y: ojo.red.T
+    priv z: ojo.red.T
+    priv fases: ojo.red.T
+    priv taller: ojo.red.Taller
+    /// x, y, z de cada punto, en pixeles del recorte.
+    pub puntos: Vec<f32>
+    /// Probabilidad de que haya una cara en el recorte.
+    pub presencia: f32
+}
+
+pub fn Cara.leer(b: [u8]) -> Cara fails { NoEsModelo } {
+    if b.len() != 12 + 2 * N || b[0] != 'C' || b[1] != 'A' || b[2] != 'R' || b[3] != 'A' || std.bytes.load_u32_le(b, 4) != 1 {
+        fail NoEsModelo { motivo: "no es un modelo de cara" }
+    }
+    let p: Vec<f32> = Vec.with_capacity(N)
+    for i in 0..N { p.push(std.f16.to_f32(std.f16.from_bits(std.bytes.load_u16_le(b, 12 + 2 * i)))) }
+    Cara { p, x: ojo.red.T {}, y: ojo.red.T {}, z: ojo.red.T {}, fases: ojo.red.T {}, taller: ojo.red.Taller {}, puntos: Vec.filled(3 * PUNTOS, 0.0), presencia: 0.0 }
+}
+
+/// Da forma dejando 16 numeros de aire por canal: con lados potencia de 2, sin
+/// ellos todos los canales caen en el mismo rincon de la memoria cache.
+priv fn forma(mut t: ojo.red.T, c: u64, h: u64, w: u64) {
+    t.forma(c, h, w)
+    if h * w >= 1024 {
+        t.s = h * w + 16
+        ojo.red.crecer(mut t.d, c * t.s)
+    }
+}
+
+/// Avanza el cursor `k` en `n` y devuelve donde estaba.
+priv fn tomar(mut k: u64, n: u64) -> u64 {
+    let a = k
+    k += n
+    a
+}
+
+/// o = PReLU(o + atajo); los canales que el atajo no tiene valen 0.
+@overflow(wrap)
+priv fn prelu(mut o: ojo.red.T, atajo: ojo.red.T, alfa: [f32]) {
+    let cero = std.simd.f32x8.splat(0.0)
+    let n = ojo.red.a16(o.h * o.w)
+    for c in 0..o.c {
+        let a = std.simd.f32x8.splat(alfa[c])
+        let fila = o.d.slice_mut(c * o.s, c * o.s + n)
+        let q: u64 = 0
+        if c < atajo.c {
+            let otra = atajo.d.view_of()[c * atajo.s..c * atajo.s + n]
+            while q < n {
+                let v = std.simd.f32x8.load_slice(fila, q) + std.simd.f32x8.load_slice(otra, q)
+                std.simd.f32x8.store_slice(std.simd.f32x8.max(v, cero) + a * std.simd.f32x8.min(v, cero), mut fila, q)
+                q += 8
+            }
+        } else {
+            while q < n {
+                let v = std.simd.f32x8.load_slice(fila, q)
+                std.simd.f32x8.store_slice(std.simd.f32x8.max(v, cero) + a * std.simd.f32x8.min(v, cero), mut fila, q)
+                q += 8
+            }
+        }
+    }
+}
+
+/// Separa cada canal en sus 4 fases par/impar: una conv 2x2 de paso 2 queda como 1x1.
+@overflow(wrap)
+priv fn separar(a: ojo.red.T, mut o: ojo.red.T) {
+    let h = a.h / 2
+    let w = a.w / 2
+    forma(mut o, 4 * a.c, h, w)
+    for f in 0u64..4 {
+        for c in 0..a.c {
+            for y in 0..h {
+                let e = c * a.s + (2 * y + f / 2) * a.w
+                let q = (f * a.c + c) * o.s + y * w
+                let fila = a.d.view_of()[e..e + a.w]
+                let sal = o.d.slice_mut(q, q + w)
+                for x in 0..w { sal[x] = fila[2 * x + f % 2] }
+            }
+        }
+    }
+}
+
+/// Max-pool 2x2 a partir de las 4 fases.
+@overflow(wrap)
+priv fn mayor(fases: ojo.red.T, mut o: ojo.red.T) {
+    let ci = fases.c / 4
+    forma(mut o, ci, fases.h, fases.w)
+    let n = ojo.red.a16(o.h * o.w)
+    let d = fases.d.view_of()
+    for c in 0..ci {
+        let a = d[c * fases.s..c * fases.s + n]
+        let b = d[(ci + c) * fases.s..(ci + c) * fases.s + n]
+        let e = d[(2 * ci + c) * fases.s..(2 * ci + c) * fases.s + n]
+        let f = d[(3 * ci + c) * fases.s..(3 * ci + c) * fases.s + n]
+        let sal = o.d.slice_mut(c * o.s, c * o.s + n)
+        let q: u64 = 0
+        while q < n {
+            let u = std.simd.f32x8.max(std.simd.f32x8.load_slice(a, q), std.simd.f32x8.load_slice(b, q))
+            let v = std.simd.f32x8.max(std.simd.f32x8.load_slice(e, q), std.simd.f32x8.load_slice(f, q))
+            std.simd.f32x8.store_slice(std.simd.f32x8.max(u, v), mut sal, q)
+            q += 8
+        }
+    }
+}
+
+/// Primera capa: 3x3 con paso 2 sobre RGB intercalado. Un plano por peso del
+/// kernel; el borde (solo abajo y a la derecha) vale 0.
+@overflow(wrap)
+priv fn planos(img: [f32], mut o: ojo.red.T) {
+    let m = LADO / 2
+    forma(mut o, 27, m, m)
+    for t in 0u64..27 {
+        let ky = t / 9
+        let kx = t / 3 % 3
+        for y in 0..m {
+            let sal = o.d.slice_mut(t * o.s + y * m, t * o.s + (y + 1) * m)
+            let iy = 2 * y + ky
+            if iy >= LADO {
+                std.slice.fill(mut sal, 0.0)
+            } else {
+                let fila = img[iy * LADO * 3..(iy + 1) * LADO * 3]
+                let hasta = if kx == 2 { m - 1 } else { m }
+                for x in 0..hasta { sal[x] = fila[(2 * x + kx) * 3 + t % 3] }
+                if kx == 2 { sal[m - 1] = 0.0 }
+            }
+        }
+    }
+}
+
+priv fn punto(a: ojo.red.T, p: [f32], mut k: u64, co: u64, mut o: ojo.red.T) {
+    forma(mut o, co, a.h, a.w)
+    let w = tomar(mut k, co * a.c)
+    let b = tomar(mut k, co)
+    ojo.red.mezclar(a.d, a.s, a.c, p[w..b], p[b..k], co, mut o.d, o.s, a.h * a.w, false)
+}
+
+priv fn canal(a: ojo.red.T, p: [f32], mut k: u64, mut o: ojo.red.T, mut e: ojo.red.Taller) {
+    let w = tomar(mut k, 9 * a.c)
+    let b = tomar(mut k, a.c)
+    ojo.red.por_canal(a, p[w..b], p[b..k], 1, 1, false, mut o, mut e)
+}
+
+/// Producto punto de `n` numeros (multiplo de 16) mas el sesgo.
+@overflow(wrap)
+priv fn densa(w: [f32], v: [f32], sesgo: f32, n: u64) -> f32 {
+    let a = std.simd.f32x8.splat(0.0)
+    let b = a
+    let q: u64 = 0
+    while q < n {
+        a = ojo.red.mas(std.simd.f32x8.load_slice(w, q), std.simd.f32x8.load_slice(v, q), a)
+        b = ojo.red.mas(std.simd.f32x8.load_slice(w, q + 8), std.simd.f32x8.load_slice(v, q + 8), b)
+        q += 16
+    }
+    std.simd.f32x8.reduce_add(a + b) + sesgo
+}
+
+/// Corre la red sobre un recorte RGB intercalado, 0..1, de 256 x 256.
+pub fn Cara.correr(mut r: Cara, img: [f32]) requires img.len == 3 * LADO * LADO {
+    let x = std.mem.replace(mut r.x, ojo.red.T {})
+    let y = std.mem.replace(mut r.y, ojo.red.T {})
+    let z = std.mem.replace(mut r.z, ojo.red.T {})
+    let fases = std.mem.replace(mut r.fases, ojo.red.T {})
+    let taller = std.mem.replace(mut r.taller, ojo.red.Taller {})
+    let nada = ojo.red.T {}
+    let p = r.p.view_of()
+    let k: u64 = 0
+
+    planos(img, mut fases)
+    punto(fases, p, mut k, 16, mut x)
+    let a0 = tomar(mut k, 16)
+    prelu(mut x, nada, p[a0..k])
+
+    for e in 0u64..7 {
+        let co = ANCHO[e]
+        let medio = MEDIO[e]
+        for i in 0u64..5 {
+            if i == 0 && e == 0 { continue }
+            // x -> y (pocos canales) -> z (por canal) -> y (de vuelta)
+            if i == 0 {
+                separar(x, mut fases)
+                punto(fases, p, mut k, medio, mut y)
+                mayor(fases, mut x)
+            } else {
+                punto(x, p, mut k, medio, mut y)
+            }
+            let a = tomar(mut k, medio)
+            prelu(mut y, nada, p[a..k])
+            canal(y, p, mut k, mut z, mut taller)
+            punto(z, p, mut k, co, mut y)
+            let b = tomar(mut k, co)
+            prelu(mut y, x, p[b..k])
+            std.mem.swap(mut x, mut y)
+        }
+    }
+
+    // Quedan 128 canales de 2x2: se aplanan como [fila][columna][canal].
+    let v: [f32; 512] = [0.0; 512]
+    for c in 0u64..128 {
+        for q in 0u64..4 { v[q * 128 + c] = x.d[c * x.s + q] }
+    }
+    let w = tomar(mut k, 512)
+    let logit = densa(p[w..k], v, p[k], 512)
+    k += 1
+    r.presencia = 1.0 / (1.0 + std.f32.exp(-logit))
+    let n = 3 * PUNTOS
+    let w2 = tomar(mut k, n * 512)
+    for i in 0..n { r.puntos[i] = densa(p[w2 + i * 512..w2 + (i + 1) * 512], v, p[k + i], 512) }
+
+    r.x = x
+    r.y = y
+    r.z = z
+    r.fases = fases
+    r.taller = taller
+}

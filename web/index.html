@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movimientos oculares</title>
+<meta name="theme-color" content="#14181d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>Movimientos oculares</h1>
+  <div class="barra"><button id="inicio" class="boton" hidden>Pruebas</button><label class="boton principal">Abrir video<input id="archivo" type="file" accept="video/*"></label></div>
+</header>
+<main>
+  <section id="vacio">
+    <h2>Grabar una prueba con la cámara</h2>
+    <div id="lista-pruebas"></div>
+    <div id="caja-soltar">
+      <p class="grande">O abre un video ya grabado</p>
+      <p>Con el botón de arriba, o arrastrándolo aquí.</p>
+    </div>
+    <p class="suave">El análisis se hace en este equipo. El video no se sube a ninguna parte.</p>
+  </section>
+  <section id="trabajo" hidden>
+    <div id="izq">
+      <div id="escena">
+        <video id="video" muted playsinline></video>
+        <canvas id="encima"></canvas>
+        <div id="espera" role="status" hidden>
+          <p id="avance">Analizando…</p>
+          <progress id="barra" max="1" value="0" aria-labelledby="avance"></progress>
+        </div>
+      </div>
+      <div class="barra">
+        <button id="jugar" class="boton principal" disabled>Reproducir</button>
+        <button id="reiniciar" class="boton">Desde el inicio</button>
+        <label class="suave">Velocidad
+          <select id="velocidad" class="boton">
+            <option value="1">Normal</option>
+            <option value="0.5">½</option>
+            <option value="0.25">¼</option>
+          </select>
+        </label>
+      </div>
+      <div class="barra">
+        <label class="suave">El video muestra
+          <select id="modo" class="boton">
+            <option value="cara">La cara</option>
+            <option value="dos">Solo los dos ojos (máscara)</option>
+            <option value="OD">Solo el ojo derecho</option>
+            <option value="OI">Solo el ojo izquierdo</option>
+          </select>
+        </label>
+        <button id="zona" class="boton">Marcar zona del ojo</button>
+      </div>
+      <p id="ayuda" class="suave"></p>
+    </div>
+    <div id="der">
+      <div id="resultado" aria-live="polite"></div>
+      <div class="titulo"><h2>Horizontal <small>arriba = derecha del paciente</small></h2><div class="claves"><span class="od">Derecho</span><span class="oi">Izquierdo</span></div></div>
+      <div class="marco"><canvas id="gh"></canvas><i class="cursor"></i></div>
+      <div class="titulo"><h2>Vertical <small>arriba = mirada arriba</small></h2></div>
+      <div class="marco"><canvas id="gv"></canvas><i class="cursor"></i></div>
+      <details>
+        <summary>Detalle por ojo</summary>
+        <div id="tabla-detalle" class="desliza"><table>
+          <thead><tr><th>Ojo</th><th>Eje</th><th>Fase rápida hacia</th><th>Frecuencia</th><th>Fase lenta</th><th>Latidos</th></tr></thead>
+          <tbody id="nistagmo"></tbody>
+        </table></div>
+        <p id="estado" class="suave"></p>
+        <p class="suave">Las fases lentas halladas van en blanco sobre el trazado. Grados aproximados: se calculan con el tamaño del iris (11,7 mm), sin calibración.</p>
+      </details>
+      <div class="barra">
+        <button id="guardar" class="boton" disabled>Guardar datos (CSV)</button>
+        <button id="guardar-video" class="boton" hidden>Guardar video</button>
+      </div>
+    </div>
+  </section>
+  <p id="error" role="alert" hidden></p>
+</main>
+<dialog id="preparar" aria-labelledby="preparar-nombre">
+  <h2 id="preparar-nombre"></h2>
+  <p id="preparar-ayuda" class="suave"></p>
+  <video id="previa" muted playsinline></video>
+  <p id="cara-estado" role="status"></p>
+  <div class="barra">
+    <label id="ajuste-velocidad" class="suave">Velocidad de las barras
+      <select id="velocidad-barras" class="boton"><option value="10">10 °/s</option><option value="20" selected>20 °/s</option><option value="30">30 °/s</option><option value="40">40 °/s</option></select>
+    </label>
+    <label class="suave">Distancia a los ojos
+      <select id="distancia" class="boton"><option value="25">25 cm</option><option value="30" selected>30 cm</option><option value="40">40 cm</option><option value="50">50 cm</option></select>
+    </label>
+    <label class="suave">Ancho de la pantalla (mm) <input id="ancho-mm" class="boton" type="number" min="40" max="900" inputmode="decimal"></label>
+    <label class="suave"><input id="voz" type="checkbox" checked> Instrucciones en voz alta</label>
+  </div>
+  <div class="barra"><button id="empezar" class="boton principal" disabled>Empezar</button><button id="cancelar-prueba" class="boton">Cancelar</button></div>
+</dialog>
+<div id="escenario" hidden><canvas id="estimulo"></canvas><button id="salir-prueba" class="boton">Cancelar</button></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+namespace ojo.web_cara
+
+// Puerta desde JavaScript a la red de la cara.
+
+priv struct Caja {
+    red: ojo.cara.Cara
+    img: Vec<f32>
+}
+
+/// Carga el modelo. Devuelve la caja, o 0 si el archivo no sirve.
+@export("cara_abrir")
+pub fn abrir(modelo: [u8]) -> u64 {
+    match (try ojo.cara.Cara.leer(modelo)) {
+        .Ok(red) => std.hot.box_new<Caja>(Caja { red, img: Vec.filled(3 * 256 * 256, 0.0) })
+        .Err(_) => 0
+    }
+}
+
+/// Corre la red sobre un recorte RGBA de 256 x 256. Escribe en `sal` la
+/// presencia y luego x, y, z de los 478 puntos. Devuelve 1 si pudo, 0 si no.
+@export("cara_buscar")
+pub fn buscar(caja: u64, rgba: [u8], mut sal: [f32]) -> u32 {
+    let n: u64 = 3 * ojo.cara.PUNTOS
+    if rgba.len != 4 * 256 * 256 || sal.len < n + 1 { return 0 }
+    let hecho = std.hot.try_with_box_mut<Caja, u32>(caja, { c =>
+        for i in 0u64..65536 {
+            c.img[3 * i] = rgba[4 * i].to_f32() / 255.0
+            c.img[3 * i + 1] = rgba[4 * i + 1].to_f32() / 255.0
+            c.img[3 * i + 2] = rgba[4 * i + 2].to_f32() / 255.0
+        }
+        c.red.correr(c.img)
+        sal[0] = c.red.presencia
+        for i in 0..n { sal[i + 1] = c.red.puntos[i] }
+        1u32
+    })
+    let .Some(r) = hecho else { return 0 }
+    r
+}
