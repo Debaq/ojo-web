@@ -7,7 +7,8 @@ const CADA = 4; // cada cuántos cuadros se vuelve a ubicar el ojo si la pupila 
 const PUPILA = 96; // recorte de siev_pupila
 const PUPILA_ZONA = 0.4; // lo que cubre ese recorte, en anchos de zona (192 de 480 px)
 
-export const nuevoLienzo = (w, h) => (typeof OffscreenCanvas === 'undefined' ? Object.assign(document.createElement('canvas'), { width: w, height: h }) : new OffscreenCanvas(w, h));
+// En la página se usa un <canvas> común: Safari no siempre dibuja un <video> en uno fuera de pantalla.
+export const nuevoLienzo = (w, h) => (typeof document === 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h }));
 
 export async function pedir(u) {
   const r = await fetch(u);

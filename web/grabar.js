@@ -56,7 +56,11 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo }) {
 
   async function vigilar(mio) {
     while (mio === turno && camara && !corriendo) {
-      const ok = await mirarCara(previa);
+      let ok;
+      try { ok = await mirarCara(previa); } catch (e) {
+        if (mio === turno) { cerrar(); fallo(e); }
+        return;
+      }
       if (mio !== turno || corriendo) return;
       const fps = Math.round(camara.getVideoTracks()[0].getSettings().frameRate || 0);
       $('cara-estado').textContent = ok ? `Ojos a la vista${fps ? ` · ${fps} cuadros por segundo` : ''}` : 'No se ven los dos ojos. Acerca el teléfono o busca más luz.';
