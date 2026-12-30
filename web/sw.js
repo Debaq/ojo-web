@@ -8,6 +8,8 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
   const c = await caches.open(COPIA);
   // Con la huella, un archivo que todavía llega de la versión anterior hace fallar la instalación y se reintenta después.
   await c.addAll(Object.entries(ARCHIVOS).map(([u, integrity]) => new Request(u, { cache: 'reload', integrity })));
+  // Las primeras versiones (ojo-web-1 a 9) no saben avisar: se reemplazan de inmediato.
+  if ((await caches.keys()).some((n) => /^ojo-web-\d$/.test(n))) await self.skipWaiting();
 })()));
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const n of await caches.keys()) if (n.startsWith('ojo-web') && n !== COPIA) await caches.delete(n);
