@@ -2,32 +2,45 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Movimientos oculares</title>
 <meta name="theme-color" content="#14181d">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icono-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Ojos">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header>
-  <h1>Movimientos oculares</h1>
+  <h1><img src="icono.svg" alt="" width="30" height="30"><span>Movimientos oculares</span></h1>
   <div class="barra"><button id="inicio" class="boton" hidden>Pruebas</button><label class="boton principal">Abrir video<input id="archivo" type="file" accept="video/*"></label></div>
 </header>
 <main>
   <section id="vacio">
-    <h2>Grabar una prueba con la cámara</h2>
-    <div id="lista-pruebas"></div>
-    <h2>Prueba calórica</h2>
-    <div class="lista"><button id="ir-calorica" class="prueba"><strong>Mariposa calórica</strong><span>Compara los videos de las cuatro irrigaciones: paresia y preponderancia.</span></button></div>
-    <div id="caja-soltar">
-      <p class="grande">O abre un video ya grabado</p>
-      <p>Con el botón de arriba, o arrastrándolo aquí.</p>
+    <div id="portada">
+      <div>
+        <h2>El nistagmo, medido con tu celular</h2>
+        <p>Graba los ojos o abre un video, y mira hacia dónde late, con qué frecuencia y a qué velocidad.</p>
+        <button id="que-es" class="enlace">¿Qué es esto?</button>
+      </div>
+      <svg id="ojo-vivo" viewBox="0 0 400 120" aria-hidden="true">
+        <defs><clipPath id="parpados"><path d="M8 60Q80-14 152 60Q80 134 8 60z"/></clipPath><linearGradient id="desvanece"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="#fff"/></linearGradient><mask id="borde"><rect x="176" width="208" height="120" fill="url(#desvanece)"/></mask></defs>
+        <g clip-path="url(#parpados)"><rect width="160" height="120" fill="#e8edf2"/><g class="iris"><circle cx="80" cy="58" r="31" fill="#2f81f7"/><circle cx="80" cy="58" r="31" fill="none" stroke="#1b4f9c" stroke-width="4"/><circle cx="80" cy="58" r="13" fill="#0c1014"/><circle cx="91" cy="47" r="5" fill="#fff"/></g></g>
+        <path d="M8 60Q80-14 152 60" fill="none" stroke="#a3b0bd" stroke-width="4" stroke-linecap="round"/>
+        <g mask="url(#borde)"><path class="traza" transform="translate(180 0)" d="M-60,84 L-12.0,36 L-7.200000000000003,84 L0,84 L48.0,36 L52.8,84 L60,84 L108.0,36 L112.8,84 L120,84 L168.0,36 L172.8,84 L180,84 L228.0,36 L232.8,84 L240,84 L288.0,36 L292.8,84 L300,84 L348.0,36 L352.8,84" fill="none" stroke="#6cb6ff" stroke-width="3.5" stroke-linejoin="round"/></g>
+        <circle class="punto" cx="384" cy="84" r="6" fill="#fff"/>
+      </svg>
     </div>
-    <div id="instalar" class="barra" hidden><button id="instalar-ya" class="boton" hidden>Instalar la app</button><span id="instalar-como" class="suave"></span></div>
-    <p class="suave">El análisis se hace en este equipo. El video no se sube a ninguna parte. <span id="version"></span></p>
+    <div id="instalar" hidden>
+      <div><strong>Mejor como app</strong><p id="instalar-como">Usa toda la pantalla, también con el celular acostado, y funciona sin internet.</p></div>
+      <button id="instalar-ya" class="boton principal" hidden>Instalar</button>
+    </div>
+    <div id="lista-pruebas"><button id="ir-calorica" class="prueba"><strong>Mariposa calórica</strong><span>Los videos de las cuatro irrigaciones</span></button></div>
+    <p id="soltar-aqui" class="suave">También puedes arrastrar un video hasta aquí.</p>
+    <p id="pie" class="suave">Los videos no salen de este equipo. <span id="version"></span></p>
   </section>
   <section id="calorica" hidden>
     <h2 class="nombre-prueba">Prueba calórica</h2>
@@ -135,6 +148,17 @@
     <label class="suave"><input id="voz" type="checkbox" checked> Instrucciones en voz alta</label>
   </div>
   <div class="barra"><button id="empezar" class="boton principal" disabled>Empezar</button><button id="cancelar-prueba" class="boton">Cancelar</button></div>
+</dialog>
+<dialog id="bienvenida" aria-labelledby="bienvenida-titulo">
+  <h2 id="bienvenida-titulo">Mide movimientos oculares con un video</h2>
+  <p>Una app gratis para quienes evalúan el sistema vestibular. Todo se calcula en este equipo: los videos no se suben a ninguna parte.</p>
+  <dl>
+    <div><dt>Graba</dt><dd>El celular muestra el estímulo y filma los ojos con la cámara frontal, a unos 30 cm y con buena luz.</dd></div>
+    <div><dt>Abre un video</dt><dd>De la cara completa, o de una máscara de VNG con los dos ojos.</dd></div>
+    <div><dt>Obtén</dt><dd>Dirección, frecuencia y fase lenta del nistagmo; ganancia del seguimiento, sacadas, mariposa calórica y un informe en PDF.</dd></div>
+    <div><dt>Ten en cuenta</dt><dd>Los grados son aproximados, porque no hay calibración. Con 30 cuadros por segundo detecta nistagmos de hasta unos 3 Hz.</dd></div>
+  </dl>
+  <div class="barra"><button id="entendido" class="boton principal">Entendido</button></div>
 </dialog>
 <dialog id="datos-informe" aria-labelledby="datos-titulo">
   <h2 id="datos-titulo">Informe</h2>

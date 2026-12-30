@@ -1,5 +1,6 @@
 // Pruebas con la cámara: muestra el estímulo a pantalla completa y graba los ojos al mismo tiempo.
 import { PRUEBAS, planear, objetivo } from './pruebas.js';
+import { ponerIcono } from './iconos.js';
 
 const $ = (id) => document.getElementById(id);
 const FORMATOS = ['video/mp4;codecs=avc1.64002A', 'video/mp4;codecs=avc1.42E02A', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm'];
@@ -25,8 +26,10 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo }) {
     b.className = 'prueba';
     b.append(Object.assign(document.createElement('strong'), { textContent: p.nombre }), Object.assign(document.createElement('span'), { textContent: p.que }));
     b.onclick = () => abrir(id);
-    $('lista-pruebas').append(b);
+    ponerIcono(b, id);
+    $('lista-pruebas').insertBefore(b, $('ir-calorica'));
   }
+  ponerIcono($('ir-calorica'), 'calorica');
 
   async function abrir(id) {
     cerrar();

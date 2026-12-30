@@ -939,6 +939,11 @@ new ResizeObserver(([e]) => {
 }).observe(document.querySelector('main'));
 
 $('version').textContent = VERSION.fecha ? `Versión ${VERSION.commit} · ${VERSION.fecha}` : 'Versión local';
+// El aviso de qué es esto sale solo la primera vez.
+$('que-es').onclick = () => $('bienvenida').showModal();
+$('entendido').onclick = () => $('bienvenida').close();
+$('bienvenida').onclose = () => { try { localStorage.setItem('ojo-web-visto', '1'); } catch {} };
+try { if (!localStorage.getItem('ojo-web-visto')) $('bienvenida').showModal(); } catch {}
 ofrecerInstalar($('instalar'), $('instalar-ya'), $('instalar-como'));
 // Solo se recarga en la portada, sin nada abierto ni una calórica a medias.
 vigilarVersion(() => $('vacio').hidden || analizando || document.querySelector('dialog[open]') || !$('escenario').hidden || Object.keys(calor).length > 0).catch(console.warn);
