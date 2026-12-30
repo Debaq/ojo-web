@@ -14,7 +14,7 @@ onmessage = async ({ data: d }) => {
     const lienzo = nuevoLienzo(d.W, d.H), sal = [], previo = {};
     let n = 0, vistos = 0;
     cara.partir(d.semilla);
-    for await (const t of recorrer(d.pista, lienzo, d.tramo)) {
+    for await (const t of recorrer(d.pista, lienzo, d.tramo, d.minimo)) {
       if (vigente !== d.id) return;
       const m = { t, OD: null, OI: null };
       if (d.modo === 'cara') Object.assign(m, cara(lienzo, d.W, d.H, t, true));

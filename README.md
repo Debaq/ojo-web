@@ -14,6 +14,8 @@ Todo corre en el equipo. El video no se sube a ninguna parte.
 
 También analiza videos ya grabados (MP4 o MOV de preferencia): con toda la cara a la vista, o de máscara (VNG), con un ojo en cada mitad de la imagen. El modo se elige solo y se puede cambiar bajo el video. Entrega dirección, frecuencia y velocidad de fase lenta, el trazado de ambos ojos y los datos en CSV.
 
+Al reproducir muestra los dos ojos ampliados, con un contador de latidos. Después, la fase lenta en el tiempo, el latido típico y, en las posiciones de la mirada, un mapa con flechas. Con los videos de las cuatro irrigaciones arma la mariposa calórica y calcula paresia y preponderancia (Jongkees). Todo se puede guardar en un informe PDF de una página.
+
 Los grados son aproximados: se calculan con el tamaño del iris, sin calibración. A 30 cuadros por segundo detecta nistagmos de hasta unos 3 Hz.
 
 ## Cómo está hecho
@@ -24,6 +26,8 @@ La red que ubica la cara y el iris (478 puntos, pesos de MediaPipe FaceLandmarke
 - `mp4.js`: lectura del video cuadro a cuadro.
 - `cara.js` y `fino.js`: posición del ojo. La red sirve de guía y la medida horizontal sale del borde del iris y del registro de la piel que lo rodea.
 - `nistagmo.js`: latidos y fase lenta.
+- `medidas.js`: contador, culminación, latido típico y Jongkees.
+- `dibujos.js` e `informe.js`: gráficos y PDF.
 
 El modo máscara usa otras dos redes: una ubica el ojo (`web/modelo.bin`) y otra da el centro de la pupila (`web/pupila.bin`). Van compiladas en `web/ojo.wasm`.
 

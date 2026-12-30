@@ -3,6 +3,7 @@ const LADO = 64; // recorte alrededor del ojo ya hallado
 const ANCHO = 160; // ancho de red para la zona completa de un ojo (escala del entrenamiento)
 const MAX = 320;
 const UMBRAL = 0.5;
+const CADA = 4; // cada cuántos cuadros se vuelve a ubicar el ojo si la pupila se sigue bien
 const PUPILA = 96; // recorte de siev_pupila
 const PUPILA_ZONA = 0.4; // lo que cubre ese recorte, en anchos de zona (192 de 480 px)
 
@@ -110,6 +111,11 @@ export async function cargarRed() {
 
   /** Ojo de una zona {x, y, w, h, ojo}: centro de la pupila y radio del iris. `previo` es el último hallado o null. */
   return function buscar(fuente, z, previo) {
+    const lejos = z.w / 60; // más que esto desde el cuadro anterior pide mirar de nuevo
+    if (previo?.edad < CADA - 1) {
+      const p = pupila(fuente, z, previo.x, previo.y);
+      if (p && Math.hypot(p.x - previo.x, p.y - previo.y) <= lejos) return { ...p, r: previo.r, edad: previo.edad + 1 };
+    }
     const esc = Math.max(z.w / ANCHO, z.h / MAX);
     const w = z.w / esc, h = z.h / esc;
     let i = null;
@@ -127,7 +133,7 @@ export async function cargarRed() {
     const c = cerca ? previo : i;
     let p = pupila(fuente, z, c.x, c.y);
     // Si quedó lejos del centro del recorte, una segunda pasada centrada en ella.
-    if (p && Math.hypot(p.x - c.x, p.y - c.y) > z.w / 60) p = pupila(fuente, z, p.x, p.y) ?? p;
-    return p && { ...p, r: i.r };
+    if (p && Math.hypot(p.x - c.x, p.y - c.y) > lejos) p = pupila(fuente, z, p.x, p.y) ?? p;
+    return p && { ...p, r: i.r, edad: 0 };
   };
 }
