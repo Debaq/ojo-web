@@ -1,7 +1,7 @@
 import { cargarRed, nuevoLienzo } from './red.js';
 import { cargarCara } from './cara.js';
 import { afinar } from './fino.js';
-import { abrirPista, tramos } from './mp4.js';
+import { abrirPista, recorrer, tramos } from './mp4.js';
 import { latidos, resumir } from './nistagmo.js';
 import { amplitudSacadas, deLaParte, gananciaPendular, objetivo } from './pruebas.js';
 import { prepararPruebas } from './grabar.js';
@@ -39,20 +39,25 @@ let prueba = null; // la prueba grabada con la app: partes y tiempos del estímu
 let grabado = null; // archivo de esa grabación
 let ventana = null; // tramo de tiempo dibujado en los gráficos
 
+const SIN_RESPUESTA_S = 25; // un hilo callado más que esto se da por perdido
+let paso = 'inicio'; // en qué iba la app, para saber dónde falló
+
 function fallo(e) {
   console.error(e);
-  $('error').textContent = e.message || String(e);
+  const equipo = navigator.userAgent.match(/(iPhone OS|CPU OS|Android|Version|Chrome|Firefox)[ /][\d_.]+/g)?.join(', ') ?? navigator.userAgent;
+  $('error').textContent = `${e.message || e} (Detalle: ${paso}; ${equipo}; lector ${'VideoDecoder' in globalThis ? 'sí' : 'no'}; pista ${pista ? pista.config.codec : 'no'})`;
   $('error').hidden = false;
 }
 addEventListener('error', (e) => { if (e.error) fallo(e.error); });
 addEventListener('unhandledrejection', (e) => fallo(e.reason));
 
+let noCarga = null;
 const listo = Promise.all([cargarRed().catch(() => null), cargarCara()]).then(([a, b]) => {
   buscar = a;
   buscarCara = b;
   // Sin los pesos del modo máscara queda solo el de cara.
   if (!a) for (const o of $('modo').options) o.disabled = o.value !== 'cara';
-}).catch(fallo);
+}).catch((e) => { noCarga = e; fallo(e); });
 const HILOS = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1));
 let hilos = null;
 const modo = () => $('modo').value;
@@ -437,7 +442,11 @@ function repartir(id, semilla) {
   const minimo = casilla ? CUADRO_MIN_S : 0;
   const total = pista.muestras.at(-1).t;
   let listos = 0, sig = 0, hechos = 0, vistos = 0, faltan = cola.length;
-  return new Promise((bien, mal) => {
+  return new Promise((si, no) => {
+    let reloj = 0;
+    const bien = (x) => { clearTimeout(reloj); si(x); }, mal = (e) => { clearTimeout(reloj); no(e); };
+    const vivo = () => { clearTimeout(reloj); reloj = setTimeout(() => (analizando === id ? mal(new Error('los hilos no respondieron')) : bien(null)), SIN_RESPUESTA_S * 1000); };
+    vivo();
     const dar = (h) => {
       if (sig >= cola.length) return;
       h.parte = orden[sig++];
@@ -447,6 +456,7 @@ function repartir(id, semilla) {
       h.onerror = (e) => mal(new Error(e.message || 'Falló un hilo de análisis'));
       h.onmessage = ({ data: d }) => {
         if (d.id !== id) return;
+        vivo();
         if (analizando !== id) return bien(null);
         if (d.error) return mal(new Error(d.error));
         hechos += d.avance;
@@ -512,7 +522,27 @@ async function procesar(semilla = null) {
   avance(0);
   $('espera').hidden = false;
   try {
-    const m = await (pista ? repartir(id, semilla) : alVuelo(id));
+    let m = null;
+    paso = 'análisis por partes';
+    if (pista) {
+      try { m = await repartir(id, semilla); } catch (e) {
+        // El navegador no pudo leer los cuadros aparte: queda analizar mientras el video corre.
+        console.warn(e);
+        if (analizando !== id) return;
+        for (const h of hilos ?? []) h.terminate();
+        hilos = pista = null;
+        sinPista = e.message;
+      }
+    }
+    if (pista && Array.isArray(m) && m.length >= 30 && !m.some((x) => x.OD || x.OI)) {
+      // Ni un ojo en todo el video: puede que el lector entregue mal la imagen. Se parte de nuevo con el <video>.
+      hilos.forEach((h) => h.terminate());
+      hilos = pista = null;
+      sinPista = 'sin ojos a la vista en los cuadros';
+      analizando = 0;
+      return void (await alCargar());
+    }
+    if (!pista) { paso = `análisis al reproducir${sinPista ? `, porque: ${sinPista}` : ''}`; m = await alVuelo(id); }
     if (!m || analizando !== id) return;
     const noEsCara = m === 'no es cara';
     muestras = noEsCara ? [] : m;
@@ -567,6 +597,7 @@ async function abrir(archivo, hecha = null, cual = null) {
   $('calorica').hidden = true;
   prueba = hecha;
   grabado = hecha && archivo;
+  sinPista = '';
   $('guardar-video').hidden = !hecha;
   $('inicio').hidden = false;
   detener();
@@ -577,12 +608,45 @@ async function abrir(archivo, hecha = null, cual = null) {
   pista = await abrirPista(archivo).catch((e) => { console.warn(e); return null; });
   $('vacio').hidden = true;
   $('trabajo').hidden = false;
+  paso = 'abriendo el video';
+  const este = url;
+  cargando = este;
+  video.addEventListener(pista ? 'loadedmetadata' : 'loadeddata', () => { if (cargando === este) { cargando = null; alCargar().catch((e) => { $('espera').hidden = true; if (!fallaCasilla(e)) fallo(e); }); } }, { once: true });
   video.src = url;
+  video.load();
+  // El iPhone no carga ningún cuadro hasta que se reproduce.
+  if (!pista) video.play().catch(() => {});
+  $('avance').textContent = 'Abriendo el video…';
+  $('espera').hidden = false;
+}
+let cargando = null, sinPista = '';
+
+const antesDe = (p, s, que) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(que)), s * 1000))]);
+/** Un cuadro del comienzo, del lector propio si se puede: el <video> del iPhone puede no tener ninguno listo. */
+async function primerCuadro() {
+  if (pista) {
+    const l = nuevoLienzo(video.videoWidth, video.videoHeight), leer = async () => { for await (const _ of recorrer(pista, l, tramos(pista, 1)[0])) return l; throw new Error('El lector no entregó cuadros'); };
+    try { return await antesDe(leer(), 10, 'El lector no respondió'); } catch (e) { console.warn(e); pista = null; }
+  }
+  if (video.readyState < 2) {
+    const llega = new Promise((r) => video.addEventListener('loadeddata', r, { once: true }));
+    video.play().catch(() => {});
+    await antesDe(llega, 10, 'El navegador no entregó la imagen del video. Si el teléfono está en modo de bajo consumo, desactívalo.');
+  }
+  video.pause();
+  // En `loadeddata` el cuadro puede no estar pintado aún.
+  const g = nuevoLienzo(8, 8).getContext('2d', { willReadFrequently: true });
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 50));
+    g.drawImage(video, 0, 0, 8, 8);
+    if (g.getImageData(0, 0, 8, 8).data.some((v, k) => k % 4 < 3 && v > 20)) break;
+  }
+  return video;
 }
 
-video.addEventListener('loadeddata', async () => {
+async function alCargar() {
   await listo;
-  if (!buscarCara) return;
+  if (!buscarCara) throw noCarga ?? new Error('No se pudo cargar la red.');
   ajustarEncima();
   const ya = casilla && calor[casilla]?.muestras && calor[casilla];
   if (ya) {
@@ -596,16 +660,12 @@ video.addEventListener('loadeddata', async () => {
     ventana = null;
     return presentar();
   }
-  // En `loadeddata` el cuadro puede no estar pintado aún.
-  const g = nuevoLienzo(8, 8).getContext('2d', { willReadFrequently: true });
-  for (let i = 0; i < 10; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-    g.drawImage(video, 0, 0, 8, 8);
-    if (g.getImageData(0, 0, 8, 8).data.some((v, k) => k % 4 < 3 && v > 20)) break;
-  }
+  paso = 'primer cuadro';
+  const deEste = url, cuadro = await primerCuadro();
+  if (url !== deEste) return;
   // Sin cara a la vista (máscara, primer plano): cada mitad del cuadro es un ojo.
   buscarCara.partir(null);
-  const hay = prueba || buscarCara(video, video.videoWidth, video.videoHeight, 0);
+  const hay = prueba || buscarCara(cuadro, video.videoWidth, video.videoHeight, 0);
   if (!hay && !buscar) {
     const e = new Error('No se ve una cara completa y no se pudieron cargar las redes del modo máscara. Recarga la página.');
     $('espera').hidden = true;
@@ -614,10 +674,11 @@ video.addEventListener('loadeddata', async () => {
   $('modo').value = hay ? 'cara' : 'dos';
   $('ayuda').textContent = hay ? '' : 'No se ve una cara completa: se busca un ojo en cada mitad.';
   ponerZonas();
-  procesar(buscarCara.zona());
-});
+  await procesar(buscarCara.zona());
+}
 video.addEventListener('error', () => {
   if (!video.src) return;
+  $('espera').hidden = true;
   const e = new Error('Este navegador no puede leer ese video. Prueba con MP4 (H.264) o WebM.');
   if (!fallaCasilla(e)) fallo(e);
 });
@@ -847,7 +908,8 @@ prepararPruebas({
   alTerminar: abrir,
   async mirarCara(v) {
     await listo;
-    if (!buscarCara || !v.videoWidth) return false;
+    if (!buscarCara) throw noCarga ?? new Error('No se pudo cargar la red.');
+    if (!v.videoWidth) return false;
     buscarCara.partir(null);
     const r = buscarCara(v, v.videoWidth, v.videoHeight, 0);
     return Boolean(r?.OD && r.OI);
