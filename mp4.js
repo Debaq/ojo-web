@@ -234,14 +234,14 @@ export function tramos(pista, n) {
  * Recorre los cuadros de un tramo en orden. Dibuja cada uno, ya derecho, en `lienzo`
  * (con el tamaño que tenga) y entrega su tiempo en segundos.
  */
-export async function* recorrer(pista, lienzo, tramo) {
+export async function* recorrer(pista, lienzo, tramo, minimo = 0) {
   const g = lienzo.getContext('2d', { willReadFrequently: true });
   const cola = [];
   let error = null, avisar = () => {};
   const d = new VideoDecoder({ output: (f) => { cola.push(f); avisar(); }, error: (e) => { error = e; avisar(); } });
   d.ondequeue = () => avisar();
   d.configure(pista.config);
-  let bloque = null, base = 0, i = tramo.desde, fin = false;
+  let bloque = null, base = 0, i = tramo.desde, fin = false, ultimo = -Infinity;
   const trozo = async (x) => {
     if (!bloque || x.pos < base || x.pos + x.n > base + bloque.byteLength) {
       base = x.pos;
@@ -264,8 +264,9 @@ export async function* recorrer(pista, lienzo, tramo) {
         continue;
       }
       const t = f.timestamp / 1e6, W = lienzo.width, H = lienzo.height, parado = pista.giro % 2;
-      const mio = t >= tramo.t0 - 2e-6 && t < tramo.t1 - 2e-6;
+      const mio = t >= tramo.t0 - 2e-6 && t < tramo.t1 - 2e-6 && t - ultimo >= minimo;
       if (mio) {
+        ultimo = t;
         g.setTransform(1, 0, 0, 1, W / 2, H / 2);
         g.rotate((pista.giro * Math.PI) / 2);
         const w = parado ? H : W, h = parado ? W : H;

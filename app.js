@@ -5,15 +5,20 @@ import { abrirPista, tramos } from './mp4.js';
 import { latidos, resumir } from './nistagmo.js';
 import { amplitudSacadas, deLaParte, gananciaPendular, objetivo } from './pruebas.js';
 import { prepararPruebas } from './grabar.js';
+import { CASILLAS, PARESIA_MAX, PREPONDERANCIA_MAX, contar, culminar, irrigacion, jongkees, promediar, puntos, unir } from './medidas.js';
+import { DER, IZQ, OSCURO, equis, faseLenta, latidoTipico, mapaMirada, mariposa, preparar, trazado } from './dibujos.js';
+import { hacerInforme } from './informe.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video'), encima = $('encima');
-const COLOR = { OD: '#ff7b72', OI: '#6cb6ff' };
+const COLOR = OSCURO;
 const IRIS_MM = 11.7 / 2; // radio del iris
 const GIRO_MM = 10.5; // del centro de giro del ojo al plano del iris
 const PAGINA_S = 15; // ventana de los gráficos en videos largos
 const ARRASTRE = 0.2; // fase lenta mínima de un eje respecto del eje mayor
-const IZQ = 40, DER = 20; // márgenes de los gráficos
+const DESTELLO_S = 0.18; // cuánto queda encendida la flecha tras cada latido
+const CUADRO_MIN_S = 0.0125; // en la calórica, los cuadros más seguidos que esto se saltan
+const ZOOM = 2.9; // medio ancho del ojo ampliado, en radios de iris
 
 let buscar = null, buscarCara = null;
 let zonas = [];
@@ -21,6 +26,12 @@ let marcada = null; // zona dibujada a mano
 let muestras = []; // { t, OD: {x, y, r} | null, OI: ... } en orden de tiempo
 let centro = {}; // posición y radio de referencia por ojo
 let golpes = {}; // latidos por ojo y eje: golpes.OD.h
+let crudos = {}; // lo mismo, sin descartar los ejes donde no hay nistagmo que nombrar
+let principal = null; // el nistagmo mayor: { eje, listas: { OD, OI }, hz, lenta }
+let vivos = []; // latidos para el contador, de los dos ojos juntos: { t, dir, lenta, eje }
+let celdas = null; // nistagmo en cada posición de la mirada
+let escrito = null; // el resultado en palabras, para el informe
+let calor = {}, casilla = null, cola = []; // prueba calórica: lo elegido y medido por irrigación
 let url = null, pista = null, marcando = false, inicio = null;
 let analizando = 0; // número del análisis en curso; 0 = ninguno
 let ultimo = 0, perdidos = 0;
@@ -42,7 +53,7 @@ const listo = Promise.all([cargarRed().catch(() => null), cargarCara()]).then(([
   // Sin los pesos del modo máscara queda solo el de cara.
   if (!a) for (const o of $('modo').options) o.disabled = o.value !== 'cara';
 }).catch(fallo);
-const HILOS = Math.min(6, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1));
+const HILOS = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1));
 let hilos = null;
 const modo = () => $('modo').value;
 
@@ -104,6 +115,24 @@ function centrar() {
     const v = muestras.filter((m) => m[o]).map((m) => lugar(m[o]));
     if (v.length) centro[o] = { x: mediana(v.map((i) => i.x)), y: mediana(v.map((i) => i.y)), r: mediana(v.map((i) => i.r)) };
   }
+  anclar();
+}
+
+// Dónde queda quieto el ojo ampliado: fijo en máscara; siguiendo la cabeza en modo cara.
+function anclar() {
+  for (const o of ['OD', 'OI']) {
+    const c = centro[o], v = muestras.filter((m) => m[o]);
+    if (!c || !v.length) continue;
+    c.px = mediana(v.map((m) => m[o].r));
+    if (modo() !== 'cara') continue;
+    const p = v.map(({ t, [o]: i }) => [t, i.x - (i.rel.x - c.x) * c.px, i.y - (i.rel.y - c.y) * c.px]);
+    let a = 0, b = 0, sx = 0, sy = 0;
+    v.forEach((m, i) => {
+      while (b < p.length && p[b][0] <= p[i][0] + 0.15) { sx += p[b][1]; sy += p[b][2]; b++; }
+      while (p[a][0] < p[i][0] - 0.15) { sx -= p[a][1]; sy -= p[a][2]; a++; }
+      m[o].ancla = [sx / (b - a), sy / (b - a)];
+    });
+  }
 }
 
 /** Posición en grados aproximados: h + = derecha del paciente, v + = arriba. */
@@ -124,12 +153,14 @@ function analizar() {
   const filas = [];
   let hallazgos = [];
   golpes = {};
+  crudos = {};
   for (const eje of ['h', 'v']) {
     const [nombre, mas, menos] = EJES[eje], vistos = [];
     for (const { ojo: o } of zonas) {
       const pos = muestras.map((m) => [m.t, grados(m[o], o)]).filter((p) => p[1]);
       const l = ((golpes[o] ??= {})[eje] = latidos(pos.map(([t, p]) => [t, p[eje]])));
       const r = resumir(l);
+      (crudos[o] ??= {})[eje] = l;
       if (!r) golpes[o][eje] = [];
       if (r) vistos.push({ ...r, o });
       const tr = crear('tr', '', r ? '' : 'suave');
@@ -142,14 +173,19 @@ function analizar() {
     for (const g of juntos) {
       const media = (k) => g.reduce((a, r) => a + r[k], 0) / g.length;
       const solo = g.length < zonas.length ? (g[0].o === 'OD' ? ', solo en el ojo derecho' : ', solo en el ojo izquierdo') : '';
-      hallazgos.push([`Nistagmo ${nombre} hacia ${eje === 'h' ? 'la ' : ''}${g[0].dir > 0 ? mas : menos}${solo}`, `${num(media('hz'), 1)} Hz`, `${num(media('lenta'), 1)} °/s`, Math.round(media('latidos')), media('lenta')]);
+      hallazgos.push([`Nistagmo ${nombre} hacia ${eje === 'h' ? 'la ' : ''}${g[0].dir > 0 ? mas : menos}${solo}`, `${num(media('hz'), 1)} Hz`, `${num(media('lenta'), 1)} °/s`, unir(g.map((r) => r.lista)).length, media('lenta'), { eje, hz: media('hz'), lenta: media('lenta'), listas: Object.fromEntries(g.map((r) => [r.o, r.lista])) }]);
     }
   }
   // Un movimiento grande en un eje arrastra un poco el otro: eso queda solo en la tabla.
   const mayor = Math.max(...hallazgos.map((x) => x[4]));
   hallazgos = hallazgos.filter((x) => x[4] >= ARRASTRE * mayor);
+  principal = hallazgos.reduce((a, x) => (a && a.lenta >= x[4] ? a : x[5]), null);
+  vivos = principal ? unir(Object.values(principal.listas)).map((l) => ({ ...l, eje: principal.eje })) : [];
+  celdas = null;
+  escrito = { hallazgos: hallazgos.length ? hallazgos.map((x) => [x[0], `Frecuencia ${x[1]} · Fase lenta ${x[2]} · Latidos ${x[3]}`]) : [['No se detectó nistagmo']] };
   $('nistagmo').replaceChildren(...filas);
-  $('resultado').replaceChildren(...(hallazgos.length ? hallazgos : [['No se detectó nistagmo']]).map(([titulo, ...datos]) => {
+  $('resultado').replaceChildren(...(hallazgos.length ? hallazgos : [['No se detectó nistagmo']]).map(([titulo, ...todos]) => {
+    const datos = todos.slice(0, 3);
     const d = crear('div', '', 'hallazgo');
     d.append(crear('strong', titulo));
     if (datos.length) {
@@ -171,6 +207,8 @@ function analizar() {
 function analizarPrueba() {
   const filas = [], detalle = [], notas = [], lentas = [];
   golpes = { OD: { h: [], v: [] }, OI: { h: [], v: [] } };
+  principal = celdas = null;
+  vivos = [];
   const pos = Object.fromEntries(zonas.map(({ ojo: o }) => [o, muestras.map((m) => [m.t, grados(m[o], o)]).filter((x) => x[1])]));
   const eje = (o, e) => pos[o].map(([t, p]) => [t, p[e]]);
   const media = (v) => { const u = v.filter((x) => x !== null && x !== undefined); return u.length ? u.reduce((a, b) => a + b, 0) / u.length : null; };
@@ -197,21 +235,29 @@ function analizarPrueba() {
   } else {
     const okn = tipo === 'optocinetico';
     cabeza = ['Parte', 'Nistagmo hacia', 'Fase lenta', 'Frecuencia', 'Latidos', ...(okn ? ['Ganancia'] : [])];
+    if (tipo === 'mirada') celdas = [];
     for (const p of prueba.partes.filter((x) => x.nombre)) {
       const hallados = [];
       for (const e of okn ? ['h'] : ['h', 'v']) {
         const [nombre, mas, menos] = EJES[e], vistos = [];
         for (const { ojo: o } of zonas) {
           const l = latidos(deLaParte(eje(o, e), p)), r = resumir(l);
-          if (r) { vistos.push(r); golpes[o][e].push(...l); }
+          if (r) { vistos.push({ ...r, o }); golpes[o][e].push(...l); }
           detalle.push([o, `${p.nombre}, ${nombre}`, ...(r ? [r.dir > 0 ? mas : menos, `${num(r.hz, 1)} Hz`, `${num(r.lenta, 1)} °/s`, String(r.latidos)] : ['sin nistagmo detectado', '', '', ''])]);
         }
         if (!vistos.length || vistos.some((r) => r.dir !== vistos[0].dir)) continue;
         const m = (k) => media(vistos.map((r) => r[k]));
-        hallados.push({ hacia: vistos[0].dir > 0 ? mas : menos, dir: vistos[0].dir, lenta: m('lenta'), hz: m('hz'), latidos: Math.round(m('latidos')), uno: vistos.length < zonas.length });
+        hallados.push({ hacia: vistos[0].dir > 0 ? mas : menos, dir: vistos[0].dir, lenta: m('lenta'), hz: m('hz'), latidos: unir(vistos.map((r) => r.lista)).length, eje: e, listas: Object.fromEntries(vistos.map((r) => [r.o, r.lista])), uno: vistos.length < zonas.length });
       }
       const mayor = Math.max(...hallados.map((x) => x.lenta));
       const quedan = hallados.filter((x) => x.lenta >= ARRASTRE * mayor);
+      const jefe = quedan.reduce((a, x) => (a && a.lenta >= x.lenta ? a : x), null);
+      if (jefe) {
+        vivos.push(...unir(Object.values(jefe.listas)).map((l) => ({ ...l, eje: jefe.eje })));
+        if (!principal || jefe.lenta > principal.lenta) principal = jefe;
+      }
+      const de = (e) => { const x = quedan.find((q) => q.eje === e); return x ? x.dir * x.lenta : 0; };
+      celdas?.push({ nombre: p.nombre, x: p.x, y: p.y, h: de('h'), v: de('v') });
       if (!quedan.length) filas.push([p.nombre, 'no se detectó', ...cabeza.slice(2).map(() => '')]);
       quedan.forEach((x, i) => {
         const fila = [i ? '' : p.nombre, x.hacia + (x.uno ? ' (un ojo)' : ''), `${num(x.lenta, 1)} °/s`, `${num(x.hz, 1)} Hz`, String(x.latidos)];
@@ -227,6 +273,7 @@ function analizarPrueba() {
     if (okn && lentas.length === 2) notas.push(`Asimetría entre ambos lados: ${Math.round((100 * Math.abs(lentas[0] - lentas[1])) / (lentas[0] + lentas[1]))} %.`);
     if (okn) notas.push(`Barras a ${Math.abs(prueba.partes[0].velocidad)} °/s. Ganancia: fase lenta sobre la velocidad de las barras.`);
   }
+  escrito = { tabla: [cabeza, ...filas], notas };
   const tabla = crear('table'), thead = crear('thead'), tbody = crear('tbody'), tr = crear('tr');
   tr.append(...cabeza.map((c) => crear('th', c)));
   thead.append(tr);
@@ -242,104 +289,114 @@ function analizarPrueba() {
 
 function ponerEstado() {
   const con = zonas.map((z) => `${z.ojo} ${Math.round((100 * muestras.filter((m) => m[z.ojo]).length) / muestras.length)} %`).join(' · ');
-  $('estado').textContent = `${muestras.length}${pista ? ` de ${pista.cuadros}` : ''} cuadros · iris visible: ${con}${perdidos ? ` · ${perdidos} saltados` : ''}`;
+  $('estado').textContent = `${muestras.length}${pista ? ` de ${pista.cuadros}` : ''} cuadros${casilla && pista?.cuadros > 1.5 * muestras.length ? ' (los necesarios para 60 por segundo)' : ''} · iris visible: ${con}${perdidos ? ` · ${perdidos} saltados` : ''}`;
 }
 
-const equis = (t, desde, hasta, W) => IZQ + ((t - desde) / (hasta - desde)) * (W - IZQ - DER);
+// Con las otras posiciones por medio: ¿crece hacia la fase rápida?
+function alexander() {
+  const en = (n) => celdas.find((c) => c.nombre === n)?.h ?? 0, d = en('Derecha'), c = en('Centro'), i = en('Izquierda');
+  const s = Math.sign(d + c + i), [a, b] = s > 0 ? [d, i] : [i, d];
+  if (!s || [d, c, i].some((v) => v * s < 0) || !(a * s > c * s && c * s >= b * s)) return '';
+  return `El nistagmo aumenta al mirar hacia ${s > 0 ? 'la derecha' : 'la izquierda'}, el lado de la fase rápida: sigue la ley de Alexander.`;
+}
+
+const tramoVideo = () => { const ini = muestras[0]?.t ?? 0; return [ini, Math.max(muestras.at(-1)?.t ?? 1, ini + 1)]; };
+const serieDe = (eje, desde, hasta) => {
+  const ver = muestras.filter((m) => m.t >= desde && m.t <= hasta);
+  return Object.fromEntries(['OD', 'OI'].map((o) => [o, ver.map((m) => { const p = grados(m[o], o); return p && [m.t, p[eje]]; })]));
+};
+const datosTrazado = (eje, desde, hasta) => ({ serie: serieDe(eje, desde, hasta), golpes: { OD: golpes.OD?.[eje], OI: golpes.OI?.[eje] }, partes: prueba?.partes, conPunto: eje === 'h', desde, hasta });
+function datosLenta() {
+  const [desde, hasta] = tramoVideo(), { eje } = principal;
+  const pts = { OD: puntos(golpes.OD?.[eje] ?? []), OI: puntos(golpes.OI?.[eje] ?? []) };
+  const lados = eje === 'h' ? ['la derecha', 'la izquierda'] : ['arriba', 'abajo'];
+  return { pts, cima: prueba ? null : culminar([...pts.OD, ...pts.OI], desde, hasta), desde, hasta, lados };
+}
+const tipicos = () => Object.fromEntries(Object.entries(principal.listas).map(([o, l]) => [o, promediar(muestras.map((m) => [m.t, grados(m[o], o)]).filter((x) => x[1]).map(([t, p]) => [t, p[principal.eje]]), l, principal.hz)]));
+
+// Los gráficos que no cambian mientras corre el video.
+function dibujarFijos() {
+  const hay = Boolean(muestras.length && !analizando);
+  $('caja-lenta').hidden = $('caja-tipico').hidden = !(hay && principal);
+  $('caja-mapa').hidden = !(hay && celdas?.length);
+  if (!$('caja-lenta').hidden) {
+    const a = preparar($('gl')), b = preparar($('gt'));
+    if (a) faseLenta(...a, datosLenta(), OSCURO);
+    if (b) latidoTipico(...b, tipicos(), OSCURO);
+  }
+  if (!$('caja-mapa').hidden) {
+    const a = preparar($('gp'));
+    if (a) mapaMirada(...a, celdas, OSCURO);
+    $('alexander').textContent = alexander();
+  }
+}
+
+// Ojo ampliado y centrado: solo se mueve lo que se mueve dentro de la órbita.
+function ampliar(g, W, H, o, m, fuente = video) {
+  const c = centro[o], i = m?.[o];
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W, H);
+  if (!c) return;
+  if (i?.ancla) c.ultima = i.ancla;
+  const [x, y] = c.ultima ?? [c.x, c.y], k = W / (2 * ZOOM * c.px);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(fuente, x - W / 2 / k, y - H / 2 / k, W / k, H / k, 0, 0, W, H);
+  g.strokeStyle = 'rgb(255 255 255 / .45)';
+  g.lineWidth = 1;
+  g.setLineDash([3, 4]);
+  g.beginPath(); g.moveTo(W / 2, 0); g.lineTo(W / 2, H); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+  g.setLineDash([]);
+  if (!i) return;
+  const u = W / 2 + (i.x - x) * k, v = H / 2 + (i.y - y) * k;
+  g.strokeStyle = COLOR[o];
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(u - 9, v); g.lineTo(u + 9, v); g.moveTo(u, v - 9); g.lineTo(u, v + 9); g.stroke();
+}
+
+function mostrarVivo(m, t) {
+  for (const o of ['OD', 'OI']) {
+    const cv = $(`ojo-${o}`);
+    cv.parentNode.hidden = !centro[o];
+    const a = centro[o] && preparar(cv);
+    if (a) ampliar(...a, o, m);
+  }
+  if (!vivos.length) return;
+  const parte = prueba?.partes.find((p) => t >= p.t0 && t < p.t1), c = contar(vivos, t, parte?.t0 ?? 0), u = c.ultimo;
+  $('cuantos').textContent = c.total;
+  $('flecha').classList.toggle('late', Boolean(u && t - u.t < DESTELLO_S));
+  if (u) $('flecha').style.setProperty('--giro', u.eje === 'h' ? (u.dir > 0 ? '0deg' : '180deg') : u.dir > 0 ? '90deg' : '-90deg');
+  $('hacia').textContent = u ? `Hacia ${u.eje === 'h' ? 'la ' : ''}${EJES[u.eje][u.dir > 0 ? 1 : 2]}` : 'Latidos';
+  $('reciente').textContent = c.hz && c.lenta ? `${num(c.hz, 1)} Hz · ${num(c.lenta, 1)} °/s` : '';
+}
 
 // Gráficos: todo el video si es corto; si no, la página donde va la reproducción.
 function dibujarGraficos(t, forzar) {
-  const ini = muestras[0]?.t ?? 0, fin = Math.max(muestras.at(-1)?.t ?? 1, ini + 1);
+  const [ini, fin] = tramoVideo();
   const pag = Math.floor((Math.min(t, fin) - ini) / PAGINA_S);
   const v = fin - ini <= 1.4 * PAGINA_S ? [ini, fin] : [ini + pag * PAGINA_S, ini + (pag + 1) * PAGINA_S];
   if (forzar || !ventana || v[0] !== ventana[0] || v[1] !== ventana[1]) {
     ventana = v;
-    const ver = muestras.filter((m) => m.t >= v[0] && m.t <= v[1]);
-    grafico($('gh'), 'h', ver, v[0], v[1]);
-    grafico($('gv'), 'v', ver, v[0], v[1]);
+    for (const [id, eje] of [['gh', 'h'], ['gv', 'v']]) {
+      const a = preparar($(id));
+      if (a) trazado(...a, datosTrazado(eje, v[0], v[1]), OSCURO);
+    }
   }
   for (const c of document.querySelectorAll('.cursor')) {
     c.hidden = !muestras.length;
     c.style.transform = `translateX(${equis(Math.min(Math.max(t, v[0]), v[1]), v[0], v[1], c.parentNode.clientWidth)}px)`;
   }
+  const c = document.querySelector('.cursor-todo');
+  c.style.transform = `translateX(${equis(Math.min(Math.max(t, ini), fin), ini, fin, c.parentNode.clientWidth)}px)`;
 }
-for (const marco of document.querySelectorAll('.marco')) {
+for (const marco of document.querySelectorAll('#trabajo .marco')) {
   const ir = (e) => {
     if (!muestras.length || analizando) return;
     const c = marco.getBoundingClientRect(), f = (e.clientX - c.left - IZQ) / (c.width - IZQ - DER);
-    video.currentTime = ventana[0] + Math.min(1, Math.max(0, f)) * (ventana[1] - ventana[0]);
+    const [a, b] = marco.classList.contains('todo') ? tramoVideo() : ventana;
+    video.currentTime = a + Math.min(1, Math.max(0, f)) * (b - a);
   };
   marco.onpointerdown = (e) => { marco.setPointerCapture(e.pointerId); ir(e); };
   marco.onpointermove = (e) => { if (e.buttons) ir(e); };
-}
-
-function grafico(cv, eje, ver, desde, hasta) {
-  const dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
-  if (!W) return;
-  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-  const g = cv.getContext('2d');
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, W, H);
-  const serie = { OD: [], OI: [] };
-  let tope = 10;
-  for (const m of ver) for (const o of ['OD', 'OI']) {
-    const p = grados(m[o], o);
-    serie[o].push(p && [m.t, p[eje]]);
-    if (p) tope = Math.max(tope, Math.abs(p[eje]) * 1.1);
-  }
-  const aba = 20, X = (t) => equis(t, desde, hasta, W), Y = (v) => (H - aba) / 2 - (v / tope) * ((H - aba) / 2 - 6);
-  g.font = '12px system-ui';
-  g.fillStyle = '#a3b0bd';
-  g.strokeStyle = '#35404b';
-  g.lineWidth = 1;
-  g.textAlign = 'right';
-  g.textBaseline = 'middle';
-  const paso = tope > 40 ? 20 : tope > 15 ? 10 : 5;
-  for (let v = -Math.floor(tope / paso) * paso; v <= tope; v += paso) {
-    g.beginPath(); g.moveTo(IZQ, Y(v)); g.lineTo(W - 8, Y(v)); g.stroke();
-    g.fillText(`${v}°`, IZQ - 6, Y(v));
-  }
-  g.textAlign = 'center';
-  const ps = [1, 2, 5, 10, 30, 60, 300].find((p) => (hasta - desde) / p <= 12) ?? 600;
-  for (let t = Math.ceil(desde / ps) * ps; t <= hasta; t += ps) g.fillText(`${t} s`, X(t), H - 9);
-  // Partes de la prueba y, si lo hay, el recorrido del punto.
-  for (const p of prueba?.partes ?? []) {
-    if (p.t0 > desde && p.t0 < hasta) { g.strokeStyle = '#6b7785'; g.beginPath(); g.moveTo(X(p.t0), 0); g.lineTo(X(p.t0), H - aba); g.stroke(); }
-    if (p.nombre && p.t1 > desde && p.t0 < hasta) { g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(p.nombre, X(Math.max(p.t0, desde)) + 5, 3, X(Math.min(p.t1, hasta)) - X(Math.max(p.t0, desde)) - 8); }
-    if (eje === 'h' && objetivo(p, p.t0) !== null) {
-      g.strokeStyle = '#e8edf2';
-      g.setLineDash([4, 4]);
-      g.beginPath();
-      for (let t = Math.max(p.t0, desde), n = 0; t < Math.min(p.t1, hasta); t += 1 / 30, n++) g[n ? 'lineTo' : 'moveTo'](X(t), Y(objetivo(p, t)));
-      g.stroke();
-      g.setLineDash([]);
-    }
-  }
-  // Fases lentas halladas, en blanco sobre el trazado.
-  const lentas = () => {
-    g.strokeStyle = '#fff';
-    g.lineWidth = 2;
-    for (const o of ['OD', 'OI']) for (const l of golpes[o]?.[eje] ?? []) {
-      if (l.t0 < desde || l.t1 > hasta) continue;
-      g.beginPath();
-      g.moveTo(X(l.t0), Y(l.x0));
-      g.lineTo(X(l.t1), Y(l.x0 + l.lenta * (l.t1 - l.t0)));
-      g.stroke();
-    }
-  };
-  g.lineWidth = 1.5;
-  for (const o of ['OD', 'OI']) {
-    g.strokeStyle = COLOR[o];
-    g.beginPath();
-    let sigue = false;
-    for (const p of serie[o]) {
-      if (!p) { sigue = false; continue; } // ojo cerrado o perdido: hueco
-      if (sigue) g.lineTo(X(p[0]), Y(p[1])); else g.moveTo(X(p[0]), Y(p[1]));
-      sigue = true;
-    }
-    g.stroke();
-  }
-  lentas();
 }
 
 // Muestra más cercana al tiempo t.
@@ -351,7 +408,9 @@ function muestraEn(t) {
 
 function mostrar(t) {
   if (analizando || !muestras.length) return;
-  pintar(muestraEn(t));
+  const m = muestraEn(t);
+  pintar(m);
+  mostrarVivo(m, t);
   dibujarGraficos(t);
 }
 
@@ -374,12 +433,15 @@ function repartir(id, semilla) {
   const cola = tramos(pista, HILOS * 3), partes = cola.map(() => null);
   // Salteados, para que los primeros cuadros ya representen al video completo.
   const orden = [0, 1, 2].flatMap((r) => cola.map((_, i) => i).filter((i) => i % 3 === r));
-  let sig = 0, hechos = 0, vistos = 0, faltan = cola.length;
+  // Una calórica son varios minutos: con cámara rápida bastan unos 60 cuadros por segundo. Donde la cámara perdió cuadros se usan todos.
+  const minimo = casilla ? CUADRO_MIN_S : 0;
+  const total = pista.muestras.at(-1).t;
+  let listos = 0, sig = 0, hechos = 0, vistos = 0, faltan = cola.length;
   return new Promise((bien, mal) => {
     const dar = (h) => {
       if (sig >= cola.length) return;
       h.parte = orden[sig++];
-      h.postMessage({ id, pista, tramo: cola[h.parte], W: video.videoWidth, H: video.videoHeight, modo: modo(), zonas, semilla });
+      h.postMessage({ id, pista, tramo: cola[h.parte], W: video.videoWidth, H: video.videoHeight, modo: modo(), zonas, semilla, minimo });
     };
     for (const h of hilos) {
       h.onerror = (e) => mal(new Error(e.message || 'Falló un hilo de análisis'));
@@ -388,12 +450,13 @@ function repartir(id, semilla) {
         if (analizando !== id) return bien(null);
         if (d.error) return mal(new Error(d.error));
         hechos += d.avance;
+        if (d.muestras) listos += Math.min(total, cola[h.parte].t1) - cola[h.parte].t0;
         vistos += d.vistos;
         if (buscar && !prueba && semilla && modo() === 'cara' && hechos >= 200 && vistos < 0.2 * hechos) {
           for (const x of hilos) x.postMessage({ cancelar: true, id: 0 });
           return bien('no es cara');
         }
-        avance(hechos / pista.cuadros);
+        avance(minimo ? listos / total : hechos / pista.cuadros);
         if (!d.muestras) return;
         partes[h.parte] = d.muestras;
         if (--faltan) dar(h); else bien(partes.flat());
@@ -439,9 +502,13 @@ async function procesar(semilla = null) {
   $('resultado').replaceChildren();
   $('nistagmo').replaceChildren();
   $('estado').textContent = '';
-  $('jugar').disabled = $('guardar').disabled = true;
+  $('jugar').disabled = $('guardar').disabled = $('informe').disabled = true;
+  $('vivo').hidden = true;
+  principal = celdas = null;
+  vivos = [];
   pintar(null);
   dibujarGraficos(0, true);
+  dibujarFijos();
   avance(0);
   $('espera').hidden = false;
   try {
@@ -459,19 +526,29 @@ async function procesar(semilla = null) {
     }
     if (!muestras.length) throw new Error('No se pudo leer ningún cuadro del video.');
     if (modo() === 'cara') afinar(muestras);
-    centrar();
-    if (prueba) analizarPrueba(); else analizar();
-    $('jugar').disabled = $('guardar').disabled = false;
-    video.currentTime = 0;
-    dibujarGraficos(0, true);
-    pintar(muestras[0]);
-    video.playbackRate = +$('velocidad').value;
-    video.play().catch(() => {});
+    presentar();
+    if (casilla) guardarCasilla();
   } catch (e) {
-    if (analizando === id || !analizando) { analizando = 0; fallo(e); }
+    if (analizando === id || !analizando) { analizando = 0; if (!fallaCasilla(e)) fallo(e); }
   } finally {
     if (!analizando) $('espera').hidden = true;
   }
+}
+
+/** Con las muestras listas: resultado, gráficos y reproducción. */
+function presentar() {
+  centrar();
+  if (prueba) analizarPrueba(); else analizar();
+  $('jugar').disabled = $('guardar').disabled = $('informe').disabled = false;
+  $('vivo').hidden = false;
+  $('vivo').classList.toggle('sin-latidos', !vivos.length);
+  video.currentTime = 0;
+  dibujarGraficos(0, true);
+  dibujarFijos();
+  pintar(muestras[0]);
+  mostrarVivo(muestras[0], 0);
+  video.playbackRate = +$('velocidad').value;
+  video.play().catch(() => {});
 }
 
 function detener() {
@@ -482,8 +559,12 @@ function detener() {
   if (video.currentTime) video.currentTime = 0;
 }
 
-async function abrir(archivo, hecha = null) {
+async function abrir(archivo, hecha = null, cual = null) {
   if (!archivo) return;
+  casilla = cual;
+  if (!cual) cola = [];
+  $('volver-calorica').hidden = !cual;
+  $('calorica').hidden = true;
   prueba = hecha;
   grabado = hecha && archivo;
   $('guardar-video').hidden = !hecha;
@@ -503,6 +584,18 @@ video.addEventListener('loadeddata', async () => {
   await listo;
   if (!buscarCara) return;
   ajustarEncima();
+  const ya = casilla && calor[casilla]?.muestras && calor[casilla];
+  if (ya) {
+    $('modo').value = ya.modo;
+    $('ayuda').textContent = '';
+    marcada = ya.marcada;
+    ponerZonas();
+    muestras = ya.muestras;
+    centro = {};
+    perdidos = 0;
+    ventana = null;
+    return presentar();
+  }
   // En `loadeddata` el cuadro puede no estar pintado aún.
   const g = nuevoLienzo(8, 8).getContext('2d', { willReadFrequently: true });
   for (let i = 0; i < 10; i++) {
@@ -513,13 +606,21 @@ video.addEventListener('loadeddata', async () => {
   // Sin cara a la vista (máscara, primer plano): cada mitad del cuadro es un ojo.
   buscarCara.partir(null);
   const hay = prueba || buscarCara(video, video.videoWidth, video.videoHeight, 0);
-  if (!hay && !buscar) { $('espera').hidden = true; return fallo(new Error('No se ve una cara completa. Esta versión solo analiza videos donde se vea toda la cara.')); }
+  if (!hay && !buscar) {
+    const e = new Error('No se ve una cara completa y no se pudieron cargar las redes del modo máscara. Recarga la página.');
+    $('espera').hidden = true;
+    return void (fallaCasilla(e) || fallo(e));
+  }
   $('modo').value = hay ? 'cara' : 'dos';
   $('ayuda').textContent = hay ? '' : 'No se ve una cara completa: se busca un ojo en cada mitad.';
   ponerZonas();
   procesar(buscarCara.zona());
 });
-video.addEventListener('error', () => { if (video.src) fallo(new Error('Este navegador no puede leer ese video. Prueba con MP4 (H.264) o WebM.')); });
+video.addEventListener('error', () => {
+  if (!video.src) return;
+  const e = new Error('Este navegador no puede leer ese video. Prueba con MP4 (H.264) o WebM.');
+  if (!fallaCasilla(e)) fallo(e);
+});
 
 // Reproducción: círculos y cursor siguen al video.
 const seguir = (_ahora, meta) => {
@@ -593,9 +694,153 @@ $('inicio').onclick = () => {
   detener();
   $('espera').hidden = true;
   $('error').hidden = true;
-  $('trabajo').hidden = $('inicio').hidden = true;
+  $('trabajo').hidden = $('inicio').hidden = $('calorica').hidden = true;
   $('vacio').hidden = false;
+  cola = [];
 };
+
+// ---- Prueba calórica: un video por irrigación, analizados uno tras otro ----
+function verCalorica() {
+  detener();
+  cola = [];
+  $('espera').hidden = $('error').hidden = true;
+  $('vacio').hidden = $('trabajo').hidden = true;
+  $('calorica').hidden = $('inicio').hidden = false;
+  dibujarCalorica();
+}
+const minuscula = (x) => x[0].toLowerCase() + x.slice(1);
+const curvasCalorica = (ojo) => {
+  const hechas = CASILLAS.filter((c) => calor[c.id]?.resp), hasta = Math.max(...hechas.map((c) => calor[c.id].fin));
+  return hechas.map((c) => { const r = calor[c.id].resp[ojo]; return [c, { pts: { OD: [], OI: [], [c.oido]: r.pts }, cima: r.cima, desde: 0, hasta, lados: ['la derecha', 'la izquierda'] }]; });
+};
+const medirCalorica = () => jongkees(Object.fromEntries(Object.entries(calor).filter(([, c]) => c.resp).map(([k, c]) => [k, c.resp])));
+function textoCalorica(j) {
+  if (j.paresia === null) {
+    const faltan = CASILLAS.filter((c) => j.valor[c.id] === undefined).map((c) => minuscula(c.nombre));
+    return [faltan.length ? ['Faltan irrigaciones', `La paresia y la preponderancia se calculan con las cuatro. Falta: ${faltan.join('; ')}.`] : ['Sin respuesta en las cuatro irrigaciones', '']];
+  }
+  const p = Math.round(Math.abs(j.paresia)), d = Math.round(Math.abs(j.preponderancia));
+  return [
+    [`Paresia canalicular ${p} %${p ? (j.paresia > 0 ? ', responde menos el oído derecho' : ', responde menos el oído izquierdo') : ''}`, `${p >= PARESIA_MAX ? 'Sobre' : 'Bajo'} el límite de ${PARESIA_MAX} %.`],
+    [`Preponderancia direccional ${d} %${d ? (j.preponderancia > 0 ? ' hacia la derecha' : ' hacia la izquierda') : ''}`, `${d >= PREPONDERANCIA_MAX ? 'Sobre' : 'Bajo'} el límite de ${PREPONDERANCIA_MAX} %.`],
+  ];
+}
+function estadoCasilla(c, j) {
+  const x = calor[c.id], v = j.valor[c.id];
+  if (!x) return ['–', 'Sin video'];
+  if (x.falla) return ['–', x.falla];
+  if (!x.resp) return ['–', x.archivo.name];
+  if (v === undefined) return ['–', 'El iris se ve en menos de la mitad del video'];
+  const { cima } = x.resp[j.ojo];
+  return [`${num(v, 1)} °/s`, j.alReves[c.id] ? 'Late al lado contrario del esperado' : cima ? `Máxima entre ${num(cima.desde, 0)} y ${num(cima.hasta, 0)} s` : 'Sin nistagmo'];
+}
+function dibujarCalorica() {
+  const j = medirCalorica(), hechas = Object.values(calor).filter((c) => c.resp).length;
+  $('casillas').replaceChildren(...CASILLAS.map((c) => {
+    const d = crear('div', '', 'casilla'), x = calor[c.id], [valor, nota] = estadoCasilla(c, j), barra = crear('div', '', 'barra');
+    const elegir = crear('label', x ? 'Cambiar video' : 'Elegir video', 'boton'), entrada = Object.assign(crear('input'), { type: 'file', accept: 'video/*' });
+    elegir.setAttribute('aria-label', `${elegir.textContent}: ${c.nombre}`);
+    entrada.dataset.casilla = c.id;
+    entrada.onchange = () => { if (entrada.files[0]) { calor[c.id] = { archivo: entrada.files[0] }; dibujarCalorica(); } };
+    elegir.append(entrada);
+    barra.append(elegir);
+    if (x?.resp) { const b = crear('button', 'Ver', 'boton'); b.onclick = () => abrir(x.archivo, null, c.id); barra.append(b); }
+    d.append(crear('strong', c.nombre, c.oido.toLowerCase()), crear('p', valor, 'valor'), crear('p', nota, 'suave'), barra);
+    return d;
+  }));
+  $('analizar-calorica').disabled = !Object.values(calor).some((c) => !c.resp && !c.falla);
+  $('informe-calorica').hidden = !hechas;
+  $('marco-mariposa').hidden = !hechas;
+  $('resultado-calorica').replaceChildren(...(hechas ? textoCalorica(j) : []).map(([a, b]) => { const d = crear('div', '', 'hallazgo'); d.append(crear('strong', a), crear('span', b, 'suave')); return d; }));
+  if (hechas) $('resultado-calorica').append(crear('p', `Medido en el ojo ${j.ojo === 'OD' ? 'derecho' : 'izquierdo'}, el mismo en todas las irrigaciones.`, 'suave'));
+  $('curvas').replaceChildren();
+  if (!hechas) return;
+  mariposa(...preparar($('gm')), j.valor, OSCURO);
+  const porDibujar = [];
+  for (const [c, datos] of curvasCalorica(j.ojo)) {
+    const caja = crear('div'), titulo = crear('div', '', 'titulo'), marco = crear('div', '', 'lamina'), cv = crear('canvas'), h = crear('h2', `${c.nombre} `);
+    h.append(crear('small', 'fase lenta, °/s'));
+    titulo.append(h);
+    marco.append(cv);
+    caja.append(titulo, marco);
+    $('curvas').append(caja);
+    porDibujar.push([cv, datos]);
+  }
+  // Con todas puestas, porque la grilla cambia el ancho de cada una.
+  for (const [cv, datos] of porDibujar) faseLenta(...preparar(cv), datos, OSCURO);
+}
+function seguirCalorica() {
+  const id = cola.shift();
+  if (!id) return verCalorica();
+  abrir(calor[id].archivo, null, id);
+  $('ayuda').textContent = '';
+}
+function guardarCasilla() {
+  calor[casilla] = { archivo: calor[casilla].archivo, muestras, modo: modo(), marcada, fin: muestras.at(-1).t, resp: irrigacion(muestras, (o) => crudos[o]?.h ?? []) };
+  if (enCola) seguirCola();
+}
+function fallaCasilla(e) {
+  if (!casilla || !enCola) return false;
+  console.warn(e);
+  calor[casilla].falla = `No se pudo analizar: ${e.message}`;
+  seguirCola();
+  return true;
+}
+let enCola = false;
+function seguirCola() {
+  if (!cola.length) enCola = false;
+  seguirCalorica();
+}
+$('ir-calorica').onclick = $('volver-calorica').onclick = () => { enCola = false; verCalorica(); };
+$('analizar-calorica').onclick = () => {
+  cola = CASILLAS.map((c) => c.id).filter((id) => calor[id] && !calor[id].resp && !calor[id].falla);
+  enCola = true;
+  seguirCalorica();
+};
+
+// ---- Informe ----
+let informar = null;
+const pedirInforme = (f) => { informar = f; $('datos-informe').showModal(); };
+$('cancelar-informe').onclick = () => $('datos-informe').close();
+$('crear-informe').onclick = async () => {
+  $('datos-informe').close();
+  const { archivo, ...datos } = informar();
+  bajar(await hacerInforme({ ...datos, paciente: $('paciente').value.trim(), notas: $('notas').value.trim() }), archivo);
+};
+$('informe').onclick = () => {
+  video.pause();
+  pedirInforme(() => {
+    const bloques = [], ojos = ['OD', 'OI'].filter((o) => centro[o]);
+    for (const [grande, datos] of escrito.hallazgos ?? []) bloques.push({ grande, datos });
+    if (escrito.tabla) bloques.push({ tabla: escrito.tabla.map((f) => f.map(String)) }, ...escrito.notas.map((texto) => ({ texto })));
+    const m = muestraEn(video.currentTime);
+    bloques.push({ titulo: `Ojos: ${ojos.map((o) => (o === 'OD' ? 'derecho' : 'izquierdo')).join(' e ')}`, alto: 130, dibujo: (g, W, H) => ojos.forEach((o, i) => { g.save(); g.translate(i * (1.5 * H + 12), 0); g.beginPath(); g.rect(0, 0, 1.5 * H, H); g.clip(); ampliar(g, 1.5 * H, H, o, m); g.restore(); }) });
+    // El tramo de la culminación; en las pruebas grabadas, todo.
+    const [ini, fin] = tramoVideo(), cima = principal && datosLenta().cima;
+    const [a, b] = prueba ? [ini, fin] : cima ? [cima.desde, Math.min(fin, cima.hasta)] : [ini, Math.min(fin, ini + PAGINA_S)];
+    const ejes = prueba?.tipo === 'mirada' || !principal ? ['h', 'v'] : [...new Set(prueba ? ['h'] : ['h', principal.eje])];
+    for (const e of ejes) bloques.push({ titulo: e === 'h' ? 'Horizontal: derecho en rojo, izquierdo en azul; arriba = derecha del paciente' : 'Vertical: arriba = mirada arriba', alto: 150, dibujo: (g, W, H, tema) => trazado(g, W, H, datosTrazado(e, a, b), tema) });
+    if (principal && !celdas) bloques.push({ titulo: 'Fase lenta en el tiempo (°/s, un punto por latido)', alto: 150, dibujo: (g, W, H, tema) => faseLenta(g, W, H, datosLenta(), tema) });
+    if (principal) bloques.push({ titulo: 'Latido típico (todos superpuestos y su mediana)', alto: 150, dibujo: (g, W, H, tema) => latidoTipico(g, W, H, tipicos(), tema) });
+    if (celdas) {
+      bloques.push({ titulo: 'Nistagmo según la mirada, visto de frente (la derecha del paciente queda a la izquierda)', alto: 280, dibujo: (g, W, H, tema) => mapaMirada(g, W, H, celdas, tema) });
+      if (alexander()) bloques.push({ texto: alexander() });
+    }
+    return { titulo: prueba?.nombre ?? 'Movimientos oculares', bloques, archivo: `informe-${prueba?.tipo ?? 'movimientos-oculares'}.pdf` };
+  });
+};
+$('informe-calorica').onclick = () => pedirInforme(() => {
+  const j = medirCalorica(), bloques = textoCalorica(j).map(([grande, datos]) => ({ grande, datos }));
+  bloques.push({ tabla: [['Irrigación', 'Fase lenta máxima', 'Detalle'], ...CASILLAS.map((c) => { const [a, b] = estadoCasilla(c, j); return [c.nombre, a, calor[c.id]?.resp ? b : 'Sin medir']; })] });
+  bloques.push({ titulo: 'Mariposa calórica (fase lenta máxima, °/s)', alto: 300, dibujo: (g, W, H, tema) => mariposa(g, W, H, j.valor, tema) });
+  const v = curvasCalorica(j.ojo);
+  for (let i = 0; i < v.length; i += 2) {
+    const dos = v.slice(i, i + 2);
+    bloques.push({ titulo: `Fase lenta en el tiempo: ${dos.map(([c]) => minuscula(c.nombre)).join(' | ')}`, alto: 130, dibujo: (g, W, H, tema) => dos.forEach(([, d], k) => { g.save(); g.translate((k * W) / 2, 0); faseLenta(g, W / 2, H, d, tema); g.restore(); }) });
+  }
+  bloques.push({ texto: `Medido en el ojo ${j.ojo === 'OD' ? 'derecho' : 'izquierdo'}, el mismo en todas las irrigaciones.` });
+  return { titulo: 'Prueba calórica', bloques, archivo: 'informe-calorica.pdf' };
+});
 
 prepararPruebas({
   fallo,
@@ -612,6 +857,16 @@ prepararPruebas({
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('soltar'); });
 addEventListener('dragleave', () => document.body.classList.remove('soltar'));
 addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('soltar'); abrir(e.dataTransfer.files[0]); });
-new ResizeObserver(() => { ajustarEncima(); dibujarGraficos(video.currentTime, true); mostrar(video.currentTime); }).observe($('trabajo'));
+let anchoAntes = 0;
+new ResizeObserver(([e]) => {
+  // Solo si cambia el ancho: el alto cambia con los propios gráficos.
+  if (e.contentRect.width === anchoAntes) return;
+  anchoAntes = e.contentRect.width;
+  if ($('trabajo').hidden) { if (!$('calorica').hidden) dibujarCalorica(); return; }
+  ajustarEncima();
+  dibujarGraficos(video.currentTime, true);
+  dibujarFijos();
+  mostrar(video.currentTime);
+}).observe(document.querySelector('main'));
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);

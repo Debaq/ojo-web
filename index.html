@@ -18,11 +18,22 @@
   <section id="vacio">
     <h2>Grabar una prueba con la cámara</h2>
     <div id="lista-pruebas"></div>
+    <h2>Prueba calórica</h2>
+    <div class="lista"><button id="ir-calorica" class="prueba"><strong>Mariposa calórica</strong><span>Compara los videos de las cuatro irrigaciones: paresia y preponderancia.</span></button></div>
     <div id="caja-soltar">
       <p class="grande">O abre un video ya grabado</p>
       <p>Con el botón de arriba, o arrastrándolo aquí.</p>
     </div>
     <p class="suave">El análisis se hace en este equipo. El video no se sube a ninguna parte.</p>
+  </section>
+  <section id="calorica" hidden>
+    <h2 class="nombre-prueba">Prueba calórica</h2>
+    <p class="suave">Elige el video de cada irrigación. El nistagmo se mide en los 10 segundos con la fase lenta más rápida.</p>
+    <div id="casillas"></div>
+    <div class="barra"><button id="analizar-calorica" class="boton principal" disabled>Analizar</button><button id="informe-calorica" class="boton" hidden>Informe (PDF)</button></div>
+    <div id="resultado-calorica" aria-live="polite"></div>
+    <div id="marco-mariposa" class="lamina" hidden><canvas id="gm" role="img" aria-label="Mariposa calórica. Los valores están en cada casilla."></canvas></div>
+    <div id="curvas"></div>
   </section>
   <section id="trabajo" hidden>
     <div id="izq">
@@ -33,6 +44,15 @@
           <p id="avance">Analizando…</p>
           <progress id="barra" max="1" value="0" aria-labelledby="avance"></progress>
         </div>
+      </div>
+      <div id="vivo" hidden>
+        <figure><canvas id="ojo-OD"></canvas><figcaption class="od">Derecho</figcaption></figure>
+        <div id="contador">
+          <div class="cuenta"><span id="flecha" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M44 24H8M22 8 6 24l16 16" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="cuantos">0</span></div>
+          <p id="hacia"></p>
+          <p id="reciente" class="suave"></p>
+        </div>
+        <figure><canvas id="ojo-OI"></canvas><figcaption class="oi">Izquierdo</figcaption></figure>
       </div>
       <div class="barra">
         <button id="jugar" class="boton principal" disabled>Reproducir</button>
@@ -64,6 +84,19 @@
       <div class="marco"><canvas id="gh"></canvas><i class="cursor"></i></div>
       <div class="titulo"><h2>Vertical <small>arriba = mirada arriba</small></h2></div>
       <div class="marco"><canvas id="gv"></canvas><i class="cursor"></i></div>
+      <div id="caja-lenta" hidden>
+        <div class="titulo"><h2>Fase lenta en el tiempo <small>°/s, un punto por latido</small></h2></div>
+        <div class="marco todo"><canvas id="gl"></canvas><i class="cursor-todo"></i></div>
+      </div>
+      <div id="caja-tipico" hidden>
+        <div class="titulo"><h2>Latido típico <small>todos superpuestos; en blanco, la mediana</small></h2></div>
+        <div class="lamina"><canvas id="gt"></canvas></div>
+      </div>
+      <div id="caja-mapa" hidden>
+        <div class="titulo"><h2>Nistagmo según la mirada <small>visto de frente: la derecha del paciente queda a la izquierda</small></h2></div>
+        <div class="lamina alta"><canvas id="gp"></canvas></div>
+        <p id="alexander" class="suave"></p>
+      </div>
       <details>
         <summary>Detalle por ojo</summary>
         <div id="tabla-detalle" class="desliza"><table>
@@ -74,6 +107,8 @@
         <p class="suave">Las fases lentas halladas van en blanco sobre el trazado. Grados aproximados: se calculan con el tamaño del iris (11,7 mm), sin calibración.</p>
       </details>
       <div class="barra">
+        <button id="volver-calorica" class="boton principal" hidden>Volver a la calórica</button>
+        <button id="informe" class="boton" disabled>Informe (PDF)</button>
         <button id="guardar" class="boton" disabled>Guardar datos (CSV)</button>
         <button id="guardar-video" class="boton" hidden>Guardar video</button>
       </div>
@@ -97,6 +132,12 @@
     <label class="suave"><input id="voz" type="checkbox" checked> Instrucciones en voz alta</label>
   </div>
   <div class="barra"><button id="empezar" class="boton principal" disabled>Empezar</button><button id="cancelar-prueba" class="boton">Cancelar</button></div>
+</dialog>
+<dialog id="datos-informe" aria-labelledby="datos-titulo">
+  <h2 id="datos-titulo">Informe</h2>
+  <label class="campo">Paciente (opcional)<input id="paciente" class="boton" autocomplete="off"></label>
+  <label class="campo">Observaciones (opcional)<textarea id="notas" class="boton" rows="3" maxlength="600"></textarea></label>
+  <div class="barra"><button id="crear-informe" class="boton principal">Guardar PDF</button><button id="cancelar-informe" class="boton">Cancelar</button></div>
 </dialog>
 <div id="escenario" hidden><canvas id="estimulo"></canvas><button id="salir-prueba" class="boton">Cancelar</button></div>
 <script type="module" src="app.js"></script>

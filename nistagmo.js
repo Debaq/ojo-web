@@ -166,5 +166,5 @@ export function resumir(lat) {
   if (!dom.length) return null;
   // Intervalo típico entre fases rápidas: no baja si el nistagmo ocupa solo parte del video.
   const entre = buenas.flatMap((r) => r.slice(1).map((l, i) => l.t2 - r[i].t2));
-  return { dir, latidos: dom.length, hz: 1 / mitad(entre), lenta: mitad(dom.map((l) => Math.abs(l.lenta))) };
+  return { dir, lista: dom, latidos: dom.length, hz: 1 / mitad(entre), lenta: mitad(dom.map((l) => Math.abs(l.lenta))) };
 }
