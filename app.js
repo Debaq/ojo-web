@@ -1044,7 +1044,7 @@ $('informe-calorica').onclick = () => pedirInforme(() => {
   return { precision: precision(cal.every(Boolean) ? cal[0] : null), titulo: 'Prueba calórica', bloques, archivo: 'informe-calorica.pdf' };
 });
 
-const vigia = crearVigia();
+const vigia = crearVigia(), quieto = document.createElement('canvas');
 prepararPruebas({
   fallo,
   alTerminar: abrir,
@@ -1053,9 +1053,13 @@ prepararPruebas({
     await listo;
     if (!buscarCara) throw noCarga ?? new Error('No se pudo cargar la red.');
     if (!v.videoWidth) return null;
+    // Una sola foto para todo: la cámara sigue andando mientras la red busca la cara.
+    const W = v.videoWidth, H = v.videoHeight;
+    if (quieto.width !== W || quieto.height !== H) { quieto.width = W; quieto.height = H; }
+    quieto.getContext('2d').drawImage(v, 0, 0);
     buscarCara.partir(null);
-    const r = buscarCara(v, v.videoWidth, v.videoHeight, 0);
-    return vigia(v, r, performance.now() / 1000, fps);
+    const r = buscarCara(quieto, W, H, 0);
+    return vigia(quieto, r, performance.now() / 1000, fps);
   },
 });
 
