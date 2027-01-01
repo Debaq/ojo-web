@@ -7,9 +7,9 @@ const FORMATOS = ['video/mp4;codecs=avc1.64002A', 'video/mp4;codecs=avc1.42E02A'
 const BARRA_GRADOS = 2.5; // ancho de cada barra
 const cuando = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** `mirarCara(video)` dice si se ven los dos ojos; `alTerminar(video, prueba)` recibe la grabación. */
+/** `mirarCara(video, fps)` da el semáforo (ver condiciones.js); `alTerminar(video, prueba)` recibe la grabación. */
 export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
-  let tipo = null, camara = null, corriendo = null, vigilante = 0, turno = 0;
+  let tipo = null, camara = null, corriendo = null, vigilante = 0, turno = 0, cuadros = [];
   const previa = $('previa'), lienzo = $('estimulo'), escenario = $('escenario');
 
   // En teléfonos el px de CSS mide cerca de 1/160 de pulgada; en monitores, 1/96.
@@ -40,9 +40,12 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
     $('preparar-nombre').textContent = PRUEBAS[id].nombre;
     $('preparar-ayuda').textContent = PRUEBAS[id].ayuda;
     $('ajuste-velocidad').hidden = id !== 'optocinetico';
-    $('ajuste-distancia').hidden = $('ajuste-ancho').hidden = id === 'calibracion';
+    $('ajuste-distancia').hidden = $('ajuste-ancho').hidden = Boolean(PRUEBAS[id].aparte);
     $('empezar').disabled = true;
     $('cara-estado').textContent = 'Abriendo la cámara…';
+    $('cara-estado').className = '';
+    $('semaforo').replaceChildren();
+    $('empezar').textContent = 'Empezar';
     $('preparar').showModal();
     try {
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Este navegador no permite grabar con la cámara. La página debe abrirse con https.');
@@ -51,6 +54,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
       camara = c;
       previa.srcObject = c;
       await previa.play();
+      contarCuadros(mio);
       vigilar(mio);
     } catch (e) {
       if (mio !== turno) return;
@@ -59,18 +63,44 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
     }
   }
 
+  // Los cuadros que de verdad llegan: con poca luz la cámara entrega menos de los que anuncia.
+  function contarCuadros(mio) {
+    cuadros = [];
+    const cuadro = (ahora, { presentedFrames }) => {
+      if (mio !== turno) return;
+      cuadros.push([ahora, presentedFrames]);
+      while (ahora - cuadros[0][0] > 3000) cuadros.shift();
+      previa.requestVideoFrameCallback(cuadro);
+    };
+    previa.requestVideoFrameCallback?.(cuadro);
+  }
+  const fpsReales = () => { const [a, b] = [cuadros[0], cuadros.at(-1)]; return a && b[0] - a[0] > 1000 ? (1000 * (b[1] - a[1])) / (b[0] - a[0]) : 0; };
+
+  const SIGNOS = { bien: '✓', regular: '!', mal: '✕' }, LEIDO = { bien: 'bien', regular: 'regular', mal: 'mal' };
+  function mostrarSemaforo({ ok, items, estado, aviso }) {
+    $('semaforo').replaceChildren(...items.map((i) => {
+      const li = Object.assign(document.createElement('li'), { className: i.estado }), s = Object.assign(document.createElement('b'), { textContent: SIGNOS[i.estado] });
+      s.setAttribute('role', 'img');
+      s.setAttribute('aria-label', LEIDO[i.estado]);
+      li.append(s, i.nombre, Object.assign(document.createElement('small'), { textContent: i.dato }));
+      return li;
+    }));
+    // Solo si cambia: el lector de pantalla lo anuncia cada vez.
+    if ($('cara-estado').textContent !== aviso) $('cara-estado').textContent = aviso;
+    $('cara-estado').className = estado;
+    $('empezar').disabled = !ok;
+    $('empezar').textContent = ok && estado === 'mal' ? 'Empezar igual' : 'Empezar';
+  }
+
   async function vigilar(mio) {
     while (mio === turno && camara && !corriendo) {
       let ok;
-      try { ok = await mirarCara(previa); } catch (e) {
+      try { ok = await mirarCara(previa, fpsReales()); } catch (e) {
         if (mio === turno) { cerrar(); fallo(e); }
         return;
       }
       if (mio !== turno || corriendo) return;
-      const fps = Math.round(camara.getVideoTracks()[0].getSettings().frameRate || 0);
-      $('cara-estado').textContent = ok ? `Ojos a la vista${fps ? ` · ${fps} cuadros por segundo` : ''}` : 'No se ven los dos ojos. Acerca el teléfono o busca más luz.';
-      $('cara-estado').classList.toggle('bien', ok);
-      $('empezar').disabled = !ok;
+      if (ok) mostrarSemaforo(ok);
       await new Promise((r) => { vigilante = setTimeout(r, 400); });
     }
   }
@@ -181,6 +211,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
   $('bajar-hoja').onclick = () => abrirHoja().then((b) => bajar(b, 'hoja-calibracion.pdf')).catch(fallo);
   $('cerrar-calibrar').onclick = () => $('pasos-calibrar').close();
   $('form-calibrar').onsubmit = () => { abrir('calibracion'); };
+  $('probar-camara').onclick = () => abrir('camara');
   $('empezar').onclick = correr;
   $('cancelar-prueba').onclick = cerrar;
   $('preparar').addEventListener('cancel', (e) => { e.preventDefault(); cerrar(); });

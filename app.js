@@ -6,9 +6,12 @@ import { latidos, resumir } from './nistagmo.js';
 import { amplitudSacadas, deLaParte, gananciaPendular, objetivo } from './pruebas.js';
 import { prepararPruebas } from './grabar.js';
 import { aGrados, calibrar } from './calibrar.js';
+import { crearVigia } from './condiciones.js';
+import { FRECUENCIAS, LENTAS, probarCamara } from './camara.js';
 import { CASILLAS, PARESIA_MAX, PREPONDERANCIA_MAX, contar, culminar, irrigacion, jongkees, promediar, puntos, unir } from './medidas.js';
 import { DER, IZQ, OSCURO, equis, faseLenta, latidoTipico, mapaMirada, mariposa, preparar, trazado } from './dibujos.js';
 import { hacerInforme } from './informe.js';
+import { ponerIcono } from './iconos.js';
 import { esIOS, ofrecerInstalar, vigilarVersion } from './actualizar.js';
 import { VERSION } from './version.js';
 
@@ -59,7 +62,7 @@ let noCarga = null;
 const listo = Promise.all([cargarRed().catch(() => null), cargarCara()]).then(([a, b]) => {
   buscar = a;
   buscarCara = b;
-  // Sin los pesos del modo máscara queda solo el de cara.
+  // Sin los pesos del primer plano queda solo el de cara.
   if (!a) for (const o of $('modo').options) o.disabled = o.value !== 'cara';
 }).catch((e) => { noCarga = e; fallo(e); });
 const HILOS = Math.min(8, Math.max(1, (navigator.hardwareConcurrency || 2) >> 1));
@@ -127,7 +130,7 @@ function centrar() {
   anclar();
 }
 
-// Dónde queda quieto el ojo ampliado: fijo en máscara; siguiendo la cabeza en modo cara.
+// Dónde queda quieto el ojo ampliado: fijo en primer plano; siguiendo la cabeza en modo cara.
 function anclar() {
   for (const o of ['OD', 'OI']) {
     const c = centro[o], v = muestras.filter((m) => m[o]);
@@ -265,6 +268,59 @@ function analizarCalibracion() {
     escrito.tabla = [['Punto', 'Real (horizontal / vertical)', 'Derecho', 'Izquierdo'], ...r.filas.map((f) => [String(f.n), par(f.blanco), par(f.OD), par(f.OI)])];
     hijos.push(hacerTabla(escrito.tabla));
   }
+  $('resultado').replaceChildren(...hijos, barra);
+  $('nistagmo').replaceChildren();
+  $('tabla-detalle').hidden = true;
+  ponerEstado();
+}
+
+// ---- Mi cámara: qué alcanza a medir este celular; queda guardado hasta repetirlo ----
+const CAMARA = 'ojo-web-camara';
+let camara = null;
+try { camara = JSON.parse(localStorage.getItem(CAMARA)); } catch {}
+const alcance = (c) => (c.desde ? `Mide nistagmos desde unos ${c.desde} °/s y hasta ${c.hasta} Hz` : 'Así no alcanza para medir un nistagmo');
+function contarCamara(c) {
+  const notas = [`${Math.round(c.fps)} cuadros por segundo, iris de ${Math.round(c.iris)} px de ancho y un temblor de ${num(c.ruido, 2)}° en el trazado.`];
+  if (c.iris < 30) notas.push('Acerca el celular: con los ojos más grandes el trazado tiembla menos.');
+  if (c.fps < 45) notas.push('Con más cuadros por segundo se alcanzan nistagmos más rápidos. Prueba con más luz.');
+  return { notas, tabla: [['Fase lenta', ...FRECUENCIAS.map((f) => `${f} Hz`)], ...LENTAS.map((l, i) => [`${l} °/s`, ...c.tabla[i].map((x) => (x ? '✓' : '–'))])] };
+}
+const COMO_CAMARA = 'A la grabación se le sumaron nistagmos simulados. ✓: la app los encontró y los midió con menos de 30 % de error.';
+function mostrarCamara() {
+  const c = camara;
+  $('caja-camara').classList.toggle('lista', Boolean(c));
+  $('caja-camara').classList.toggle('corta', Boolean(c && !c.desde));
+  $('camara-titulo').textContent = c ? alcance(c) : 'Mi cámara';
+  $('camara-texto').textContent = c ? `${Math.round(c.fps)} cuadros por segundo, temblor de ${num(c.ruido, 2)}°. Repítela si cambias de luz o de distancia.` : 'Averigua en 12 segundos qué puede medir este celular y qué no.';
+  $('probar-camara').textContent = c ? 'Repetir' : 'Probar';
+  $('ver-camara').hidden = !c;
+}
+mostrarCamara();
+$('ver-camara').onclick = () => {
+  const { notas, tabla } = contarCamara(camara);
+  $('detalle-camara-cuerpo').replaceChildren(crear('p', `${alcance(camara)}.`), ...notas.map((n) => crear('p', n, 'suave')), hacerTabla(tabla), crear('p', COMO_CAMARA, 'suave'));
+  $('detalle-camara').showModal();
+};
+$('cerrar-camara').onclick = () => $('detalle-camara').close();
+function analizarCamara() {
+  golpes = { OD: { h: [], v: [] }, OI: { h: [], v: [] } };
+  principal = celdas = enUso = null;
+  vivos = [];
+  const [p] = prueba.partes, dentro = muestras.filter((m) => m.t >= p.t0 + 0.8 && m.t <= p.t1);
+  const r = probarCamara(dentro.map((m) => m.t), ['OD', 'OI'].map((o) => dentro.filter((m) => m[o] && centro[o]).map((m) => [m.t, grados(m[o], o).h])), 2 * Math.min(centro.OD?.px ?? 0, centro.OI?.px ?? 0));
+  const barra = crear('div', '', 'barra'), hijos = [];
+  if (r.ok) {
+    camara = { ...r, cuando: Date.now() };
+    try { localStorage.setItem(CAMARA, JSON.stringify(camara)); } catch {}
+    mostrarCamara();
+    const { notas, tabla } = contarCamara(camara);
+    escrito = { hallazgos: [[alcance(camara)]], tabla, notas: [...notas, COMO_CAMARA] };
+    hijos.push(crear('strong', alcance(camara), 'nombre-prueba'), ...notas.map((n) => crear('p', n)), hacerTabla(tabla), crear('p', COMO_CAMARA, 'suave'));
+  } else {
+    escrito = { notas: [r.motivo] };
+    hijos.push(crear('strong', 'La prueba de la cámara no sirvió', 'nombre-prueba'), crear('p', r.motivo));
+  }
+  for (const [texto, f, clase] of [['Ir a las pruebas', () => $('inicio').click(), r.ok], ['Repetir', () => { $('inicio').click(); $('probar-camara').click(); }, !r.ok]]) { const b = crear('button', texto, clase ? 'boton principal' : 'boton'); b.onclick = f; barra.append(b); }
   $('resultado').replaceChildren(...hijos, barra);
   $('nistagmo').replaceChildren();
   $('tabla-detalle').hidden = true;
@@ -614,7 +670,7 @@ async function procesar(semilla = null) {
     const noEsCara = m === 'no es cara';
     muestras = noEsCara ? [] : m;
     analizando = 0;
-    // Se tomó por cara algo que no lo era: se prueba como máscara.
+    // Se tomó por cara algo que no lo era: se prueba como primer plano.
     if (noEsCara || (buscar && !prueba && semilla && modo() === 'cara' && muestras.filter((x) => x.OD || x.OI).length < 0.2 * muestras.length)) {
       $('modo').value = 'dos';
       $('ayuda').textContent = 'No se ve una cara completa: se busca un ojo en cada mitad.';
@@ -637,8 +693,8 @@ function presentar() {
   centrar();
   const ya = casilla && calor[casilla]?.resp && calor[casilla];
   enUso = ya ? ya.cal : calibracion?.modo === modo() ? calibracion : null;
-  if (prueba?.tipo === 'calibracion') analizarCalibracion(); else if (prueba) analizarPrueba(); else analizar();
-  $('precision').textContent = prueba?.tipo === 'calibracion' ? '' : precision(enUso) + (calibracion && !enUso ? ' La calibración se hizo con la cara a la vista y no sirve para este modo.' : '');
+  if (prueba?.tipo === 'calibracion') analizarCalibracion(); else if (prueba?.tipo === 'camara') analizarCamara(); else if (prueba) analizarPrueba(); else analizar();
+  $('precision').textContent = ['calibracion', 'camara'].includes(prueba?.tipo) ? '' : precision(enUso) + (calibracion && !enUso ? ' La calibración se hizo con la cara a la vista y no sirve para este modo.' : '');
   $('jugar').disabled = $('guardar').disabled = $('informe').disabled = false;
   $('vivo').hidden = false;
   $('vivo').classList.toggle('sin-latidos', !vivos.length);
@@ -659,8 +715,10 @@ function detener() {
   if (video.currentTime) video.currentTime = 0;
 }
 
-async function abrir(archivo, hecha = null, cual = null) {
+/** `cerca`: 'dos', 'OD' u 'OI' si se sabe que es un primer plano de esos ojos. */
+async function abrir(archivo, hecha = null, cual = null, cerca = null) {
   if (!archivo) return;
+  deCerca = cerca;
   casilla = cual;
   if (!cual) cola = [];
   $('volver-calorica').hidden = !cual;
@@ -689,7 +747,7 @@ async function abrir(archivo, hecha = null, cual = null) {
   $('avance').textContent = 'Abriendo el video…';
   $('espera').hidden = false;
 }
-let cargando = null, sinPista = '';
+let cargando = null, sinPista = '', deCerca = null;
 
 const antesDe = (p, s, que) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(que)), s * 1000))]);
 /** Un cuadro del comienzo, del lector propio si se puede: el <video> del iPhone puede no tener ninguno listo. */
@@ -733,16 +791,16 @@ async function alCargar() {
   paso = 'primer cuadro';
   const deEste = url, cuadro = await primerCuadro();
   if (url !== deEste) return;
-  // Sin cara a la vista (máscara, primer plano): cada mitad del cuadro es un ojo.
+  // Sin cara a la vista (primer plano, Frenzel): cada mitad del cuadro es un ojo.
   buscarCara.partir(null);
-  const hay = prueba || buscarCara(cuadro, video.videoWidth, video.videoHeight, 0);
+  const hay = prueba || (!deCerca && buscarCara(cuadro, video.videoWidth, video.videoHeight, 0));
   if (!hay && !buscar) {
-    const e = new Error('No se ve una cara completa y no se pudieron cargar las redes del modo máscara. Recarga la página.');
+    const e = new Error('No se ve una cara completa y no se pudieron cargar las redes para los ojos de cerca. Recarga la página.');
     $('espera').hidden = true;
     return void (fallaCasilla(e) || fallo(e));
   }
-  $('modo').value = hay ? 'cara' : 'dos';
-  $('ayuda').textContent = hay ? '' : 'No se ve una cara completa: se busca un ojo en cada mitad.';
+  $('modo').value = hay ? 'cara' : deCerca ?? 'dos';
+  $('ayuda').textContent = hay || deCerca ? '' : 'No se ve una cara completa: se busca un ojo en cada mitad.';
   ponerZonas();
   await procesar(buscarCara.zona());
 }
@@ -934,6 +992,12 @@ $('analizar-calorica').onclick = () => {
   seguirCalorica();
 };
 
+// ---- Primer plano o Frenzel: se dice qué ojos son ----
+ponerIcono($('ir-cerca'), 'cerca');
+$('ir-cerca').onclick = () => $('pasos-cerca').showModal();
+$('cerrar-cerca').onclick = () => $('pasos-cerca').close();
+for (const i of document.querySelectorAll('[data-cerca]')) i.onchange = () => { const [f] = i.files; i.value = ''; if (f) { $('pasos-cerca').close(); abrir(f, null, null, i.dataset.cerca); } };
+
 // ---- Informe ----
 let informar = null;
 const pedirInforme = (f) => { informar = f; $('datos-informe').showModal(); };
@@ -980,17 +1044,18 @@ $('informe-calorica').onclick = () => pedirInforme(() => {
   return { precision: precision(cal.every(Boolean) ? cal[0] : null), titulo: 'Prueba calórica', bloques, archivo: 'informe-calorica.pdf' };
 });
 
+const vigia = crearVigia();
 prepararPruebas({
   fallo,
   alTerminar: abrir,
   bajar,
-  async mirarCara(v) {
+  async mirarCara(v, fps) {
     await listo;
     if (!buscarCara) throw noCarga ?? new Error('No se pudo cargar la red.');
-    if (!v.videoWidth) return false;
+    if (!v.videoWidth) return null;
     buscarCara.partir(null);
     const r = buscarCara(v, v.videoWidth, v.videoHeight, 0);
-    return Boolean(r?.OD && r.OI);
+    return vigia(v, r, performance.now() / 1000, fps);
   },
 });
 
