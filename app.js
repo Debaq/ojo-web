@@ -7,6 +7,7 @@ import { amplitudSacadas, deLaParte, gananciaPendular, objetivo } from './prueba
 import { prepararPruebas } from './grabar.js';
 import { aGrados, calibrar } from './calibrar.js';
 import { crearVigia } from './condiciones.js';
+import { mismoRitmo, sacudidas, toca } from './celular.js';
 import { FRECUENCIAS, LENTAS, probarCamara } from './camara.js';
 import { CASILLAS, PARESIA_MAX, PREPONDERANCIA_MAX, contar, culminar, irrigacion, jongkees, promediar, puntos, unir } from './medidas.js';
 import { DER, IZQ, OSCURO, equis, faseLenta, latidoTipico, mapaMirada, mariposa, preparar, trazado } from './dibujos.js';
@@ -317,8 +318,9 @@ function analizarCamara() {
     escrito = { hallazgos: [[alcance(camara)]], tabla, notas: [...notas, COMO_CAMARA] };
     hijos.push(crear('strong', alcance(camara), 'nombre-prueba'), ...notas.map((n) => crear('p', n)), hacerTabla(tabla), crear('p', COMO_CAMARA, 'suave'));
   } else {
-    escrito = { notas: [r.motivo] };
-    hijos.push(crear('strong', 'La prueba de la cámara no sirvió', 'nombre-prueba'), crear('p', r.motivo));
+    const motivo = prueba.tapados.length ? `${r.motivo} El celular se sacudió: apóyalo.` : r.motivo;
+    escrito = { notas: [motivo] };
+    hijos.push(crear('strong', 'La prueba de la cámara no sirvió', 'nombre-prueba'), crear('p', motivo));
   }
   for (const [texto, f, clase] of [['Ir a las pruebas', () => $('inicio').click(), r.ok], ['Repetir', () => { $('inicio').click(); $('probar-camara').click(); }, !r.ok]]) { const b = crear('button', texto, clase ? 'boton principal' : 'boton'); b.onclick = f; barra.append(b); }
   $('resultado').replaceChildren(...hijos, barra);
@@ -337,6 +339,12 @@ function hacerTabla([cabeza, ...filas]) {
   return marco;
 }
 
+const SACUDIDO_MAX = 0.2; // con más de esta parte del tiempo perdida conviene repetir
+function notaSacudidas() {
+  const s = prueba.tapados.reduce((a, [x, y]) => a + Math.max(0, Math.min(y, prueba.dura) - x), 0);
+  return `El celular se sacudió durante ${num(s, 1)} s (en amarillo en el trazado): eso no se midió.${s > SACUDIDO_MAX * prueba.dura ? ' Es mucho: apóyalo y repite.' : ''}`;
+}
+
 /** Resultado de una prueba grabada con la app: una fila por parte. */
 function analizarPrueba() {
   const filas = [], detalle = [], notas = [], lentas = [];
@@ -344,15 +352,17 @@ function analizarPrueba() {
   principal = celdas = null;
   vivos = [];
   const pos = Object.fromEntries(zonas.map(({ ojo: o }) => [o, muestras.map((m) => [m.t, grados(m[o], o)]).filter((x) => x[1])]));
-  const eje = (o, e) => pos[o].map(([t, p]) => [t, p[e]]);
+  // Con el celular sacudiéndose no se mide.
+  const firme = (x) => !toca(prueba.tapados, x[0]), eje = (o, e) => pos[o].map(([t, p]) => [t, p[e]]);
   const media = (v) => { const u = v.filter((x) => x !== null && x !== undefined); return u.length ? u.reduce((a, b) => a + b, 0) / u.length : null; };
   const pct = (v) => (v === null ? 'no se pudo medir' : v ? `${Math.round(100 * v)} %` : 'no sigue el punto');
   const { tipo } = prueba;
+  const alRitmo = [];
   let cabeza;
   if (tipo === 'pendular') {
     cabeza = ['Vaivén', 'Velocidad máxima del punto', 'Ganancia'];
     // Promedio de los dos ojos: con la cámara del teléfono, uno solo trae demasiado ruido.
-    const ambos = muestras.map((m) => [m.t, media([grados(m.OD, 'OD')?.h, grados(m.OI, 'OI')?.h]), m.OD && m.OI]).filter((x) => x[2]);
+    const ambos = muestras.map((m) => [m.t, media([grados(m.OD, 'OD')?.h, grados(m.OI, 'OI')?.h]), m.OD && m.OI]).filter((x) => x[2] && firme(x));
     for (const p of prueba.partes) {
       const g = gananciaPendular(ambos, p);
       filas.push([p.nombre, `${num(2 * Math.PI * p.hz * p.amplitud, 0)} °/s`, g === null ? 'no se pudo medir' : g ? num(g, 2) : 'no sigue el punto']);
@@ -360,7 +370,7 @@ function analizarPrueba() {
     notas.push('Ganancia: velocidad del ojo sobre la del punto. 1 es seguimiento completo.');
   } else if (tipo === 'sacadas') {
     cabeza = ['Sacadas', 'Amplitud alcanzada', 'Derecho', 'Izquierdo', 'Medidas'];
-    const r = ['OD', 'OI'].map((o) => amplitudSacadas(eje(o, 'h'), prueba.partes[0]));
+    const r = ['OD', 'OI'].map((o) => amplitudSacadas(eje(o, 'h').filter(firme), prueba.partes[0]));
     for (const [k, nombre] of [['mas', 'Hacia la derecha'], ['menos', 'Hacia la izquierda']]) {
       const [a, b] = r.map((x) => x[k]?.valor ?? null);
       filas.push([nombre, pct(a === 0 || b === 0 ? 0 : media([a, b])), pct(a), pct(b), String(Math.max(r[0][k]?.n ?? 0, r[1][k]?.n ?? 0))]);
@@ -375,7 +385,7 @@ function analizarPrueba() {
       for (const e of okn ? ['h'] : ['h', 'v']) {
         const [nombre, mas, menos] = EJES[e], vistos = [];
         for (const { ojo: o } of zonas) {
-          const l = latidos(deLaParte(eje(o, e), p)), r = resumir(l);
+          const l = latidos(deLaParte(eje(o, e), p)).filter((x) => !toca(prueba.tapados, x.t0, x.t3)), r = resumir(l);
           if (r) { vistos.push({ ...r, o }); golpes[o][e].push(...l); }
           detalle.push([o, `${p.nombre}, ${nombre}`, ...(r ? [r.dir > 0 ? mas : menos, `${num(r.hz, 1)} Hz`, `${num(r.lenta, 1)} °/s`, String(r.latidos)] : ['sin nistagmo detectado', '', '', ''])]);
         }
@@ -386,6 +396,7 @@ function analizarPrueba() {
       const mayor = Math.max(...hallados.map((x) => x.lenta));
       const quedan = hallados.filter((x) => x.lenta >= ARRASTRE * mayor);
       const jefe = quedan.reduce((a, x) => (a && a.lenta >= x.lenta ? a : x), null);
+      if (!okn && quedan.some((x) => Object.keys(x.listas).some((o) => mismoRitmo(deLaParte(eje(o, x.eje), p), prueba.celular ?? [], x.hz)))) alRitmo.push(p.nombre);
       if (jefe) {
         vivos.push(...unir(Object.values(jefe.listas)).map((l) => ({ ...l, eje: jefe.eje })));
         if (!principal || jefe.lenta > principal.lenta) principal = jefe;
@@ -407,8 +418,11 @@ function analizarPrueba() {
     if (okn && lentas.length === 2) notas.push(`Asimetría entre ambos lados: ${Math.round((100 * Math.abs(lentas[0] - lentas[1])) / (lentas[0] + lentas[1]))} %.`);
     if (okn) notas.push(`Barras a ${Math.abs(prueba.partes[0].velocidad)} °/s. Ganancia: fase lenta sobre la velocidad de las barras.`);
   }
-  escrito = { tabla: [cabeza, ...filas], notas };
-  $('resultado').replaceChildren(crear('strong', prueba.nombre, 'nombre-prueba'), hacerTabla(escrito.tabla), ...notas.map((n) => crear('p', n, 'suave')));
+  const avisos = [];
+  if (alRitmo.length) avisos.push(`En ${alRitmo.map((n) => `«${n}»`).join(' y ')}, los ojos se mueven al mismo ritmo que el celular: puede ser su temblor y no un nistagmo. Apoya el celular y repite.`);
+  if (prueba.tapados.length) avisos.push(notaSacudidas());
+  escrito = { tabla: [cabeza, ...filas], notas: [...avisos, ...notas] };
+  $('resultado').replaceChildren(crear('strong', prueba.nombre, 'nombre-prueba'), ...avisos.map((n) => crear('p', n, 'aviso-celular')), hacerTabla(escrito.tabla), ...notas.map((n) => crear('p', n, 'suave')));
   $('nistagmo').replaceChildren(...detalle.map(([o, ...c]) => { const x = crear('tr'); x.append(crear('td', o === 'OD' ? 'Derecho' : 'Izquierdo', o.toLowerCase()), ...c.map((k) => crear('td', k))); return x; }));
   $('tabla-detalle').hidden = !detalle.length;
   ponerEstado();
@@ -432,7 +446,7 @@ const serieDe = (eje, desde, hasta) => {
   const ver = muestras.filter((m) => m.t >= desde && m.t <= hasta);
   return Object.fromEntries(['OD', 'OI'].map((o) => [o, ver.map((m) => { const p = grados(m[o], o); return p && [m.t, p[eje]]; })]));
 };
-const datosTrazado = (eje, desde, hasta) => ({ serie: serieDe(eje, desde, hasta), golpes: { OD: golpes.OD?.[eje], OI: golpes.OI?.[eje] }, partes: prueba?.partes, conPunto: eje === 'h' || prueba?.tipo === 'calibracion' ? eje : null, desde, hasta });
+const datosTrazado = (eje, desde, hasta) => ({ serie: serieDe(eje, desde, hasta), golpes: { OD: golpes.OD?.[eje], OI: golpes.OI?.[eje] }, partes: prueba?.partes, tapados: prueba?.tapados, conPunto: eje === 'h' || prueba?.tipo === 'calibracion' ? eje : null, desde, hasta });
 function datosLenta() {
   const [desde, hasta] = tramoVideo(), { eje } = principal;
   const pts = { OD: puntos(golpes.OD?.[eje] ?? []), OI: puntos(golpes.OI?.[eje] ?? []) };
@@ -724,6 +738,7 @@ async function abrir(archivo, hecha = null, cual = null, cerca = null) {
   $('volver-calorica').hidden = !cual;
   $('calorica').hidden = true;
   prueba = hecha;
+  if (prueba) prueba.tapados = sacudidas(prueba.celular ?? []);
   grabado = hecha && archivo;
   sinPista = '';
   $('guardar-video').hidden = !hecha;
@@ -1049,7 +1064,7 @@ prepararPruebas({
   fallo,
   alTerminar: abrir,
   bajar,
-  async mirarCara(v, fps) {
+  async mirarCara(v, fps, sensor) {
     await listo;
     if (!buscarCara) throw noCarga ?? new Error('No se pudo cargar la red.');
     if (!v.videoWidth) return null;
@@ -1059,7 +1074,7 @@ prepararPruebas({
     quieto.getContext('2d').drawImage(v, 0, 0);
     buscarCara.partir(null);
     const r = buscarCara(quieto, W, H, 0);
-    return vigia(quieto, r, performance.now() / 1000, fps);
+    return vigia(quieto, r, performance.now() / 1000, fps, sensor);
   },
 });
 

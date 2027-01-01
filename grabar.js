@@ -1,15 +1,17 @@
 // Pruebas con la cámara: muestra el estímulo a pantalla completa y graba los ojos al mismo tiempo.
 import { PRUEBAS, planear, objetivo } from './pruebas.js';
 import { ponerIcono } from './iconos.js';
+import { crearSensor } from './celular.js';
 
 const $ = (id) => document.getElementById(id);
 const FORMATOS = ['video/mp4;codecs=avc1.64002A', 'video/mp4;codecs=avc1.42E02A', 'video/mp4', 'video/webm;codecs=vp8', 'video/webm'];
 const BARRA_GRADOS = 2.5; // ancho de cada barra
 const cuando = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** `mirarCara(video, fps)` da el semáforo (ver condiciones.js); `alTerminar(video, prueba)` recibe la grabación. */
+/** `mirarCara(video, fps, sensor)` da el semáforo (ver condiciones.js); `alTerminar(video, prueba)` recibe la grabación. */
 export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
   let tipo = null, camara = null, corriendo = null, vigilante = 0, turno = 0, cuadros = [];
+  const sensor = crearSensor();
   const previa = $('previa'), lienzo = $('estimulo'), escenario = $('escenario');
 
   // En teléfonos el px de CSS mide cerca de 1/160 de pulgada; en monitores, 1/96.
@@ -34,7 +36,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
 
   async function abrir(id) {
     cerrar();
-    const mio = turno;
+    const mio = turno, permiso = sensor.pedir();
     tipo = id;
     $('error').hidden = true;
     $('preparar-nombre').textContent = PRUEBAS[id].nombre;
@@ -49,6 +51,10 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
     $('preparar').showModal();
     try {
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Este navegador no permite grabar con la cámara. La página debe abrirse con https.');
+      // Primero una pregunta y después la otra; sin el sensor, todo sigue igual.
+      const conSensor = await permiso;
+      if (mio !== turno) return;
+      if (conSensor) sensor.partir();
       const c = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } });
       if (mio !== turno) return void c.getTracks().forEach((t) => t.stop());
       camara = c;
@@ -95,7 +101,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
   async function vigilar(mio) {
     while (mio === turno && camara && !corriendo) {
       let ok;
-      try { ok = await mirarCara(previa, fpsReales()); } catch (e) {
+      try { ok = await mirarCara(previa, fpsReales(), sensor); } catch (e) {
         if (mio === turno) { cerrar(); fallo(e); }
         return;
       }
@@ -108,6 +114,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
   function cerrar() {
     turno++;
     clearTimeout(vigilante);
+    sensor.parar();
     corriendo?.cancelar();
     corriendo = null;
     camara?.getTracks().forEach((t) => t.stop());
@@ -192,6 +199,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
       await parada;
       pantalla?.release().catch(() => {});
       corriendo = null;
+      plan.celular = sensor.desde(t0 / 1000);
       cerrar();
       const base = formato.split(';')[0];
       alTerminar(new File(trozos, `${tipo}.${base.endsWith('mp4') ? 'mp4' : 'webm'}`, { type: base }), plan);

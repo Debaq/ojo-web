@@ -1,5 +1,6 @@
 // Semáforo antes de grabar: luz, tamaño, nitidez, quietud y cuadros por segundo, medidos en la imagen de la cámara.
 import { nuevoLienzo } from './red.js';
+import { movimiento } from './celular.js';
 
 const IRIS_MM = 11.7; // ancho del iris
 const MIRA_S = 2; // lo que se recuerda para saber si la cabeza está quieta
@@ -12,7 +13,7 @@ const CLARO_MIN = 12, LINEAS_MIN = 4; // una línea sirve si lo blanco es más c
 const MEDIO = { OD: 'derecho', OI: 'izquierdo' };
 
 /** Límites: [bajo esto es rojo, bajo esto es amarillo]; en `ancho` y `mueve`, al revés. */
-export const LIMITES = { iris: [20, 30], claro: [45, 80], contraste: [12, 25], ancho: [0.55, 0.35], mueve: [15, 6], fps: [20, 45] };
+export const LIMITES = { iris: [20, 30], claro: [45, 80], contraste: [12, 25], ancho: [0.55, 0.35], mueve: [15, 6], acel: [2, 0.7], fps: [20, 45] };
 
 const crudo = { g: null };
 /** Cómo se ve un ojo {x, y, r}: claridad (0 a 255), contraste entre el iris y lo blanco, y ancho del borde en radios (NaN si no se ve el borde). */
@@ -52,10 +53,10 @@ export function medirOjo(fuente, { x, y, r }) {
 const nota = (v, [rojo, amarillo], menos = false) => ((menos ? v > rojo : v < rojo) ? 'mal' : (menos ? v > amarillo : v < amarillo) ? 'regular' : 'bien');
 const peorDe = (a, b) => (['mal', 'regular', 'bien'].find((x) => x === a || x === b));
 
-/** Devuelve `mirar(fuente, cara, t, fps)`: { ok, items: [{ id, nombre, estado, dato }], aviso, estado }. */
+/** Devuelve `mirar(fuente, cara, t, fps, sensor)`: { ok, items: [{ id, nombre, estado, dato }], aviso, estado }. */
 export function crearVigia() {
   let lugares = [], leidas = [];
-  return function mirar(fuente, cara, t, fps = 0) {
+  return function mirar(fuente, cara, t, fps = 0, sensor = null) {
     const items = [], poner = (id, nombre, estado, dato, arreglo) => items.push({ id, nombre, estado, dato, arreglo });
     const ok = Boolean(cara?.OD && cara.OI);
     poner('ojos', 'Ojos', ok ? 'bien' : 'mal', '', cara ? 'Un ojo no se ve. Mira a la cámara con los ojos bien abiertos.' : 'No se ve la cara. Ponla frente a la cámara, con luz.');
@@ -76,7 +77,11 @@ export function crearVigia() {
       const r = (cara.OD.r + cara.OI.r) / 2, en = (k) => ((cara.OD[k] - cara.OD.rel[k] * cara.OD.r + cara.OI[k] - cara.OI.rel[k] * cara.OI.r) / 2) * (IRIS_MM / 2 / r);
       lugares = [...lugares.filter((l) => t - l[0] <= MIRA_S && l[0] < t), [t, en('x'), en('y')]];
       const rango = (k) => Math.max(...lugares.map((l) => l[k])) - Math.min(...lugares.map((l) => l[k]));
-      poner('quieto', 'Quieto', nota(Math.hypot(rango(1), rango(2)), LIMITES.mueve, true), '', 'Algo se mueve. Apoya el celular y la cabeza.');
+      // La imagen dice cuánto se mueve; el sensor, si fue el celular.
+      const mm = Math.hypot(rango(1), rango(2)), cel = sensor && movimiento(sensor.desde(t - MIRA_S));
+      const golpe = cel ? nota(cel.acel, LIMITES.acel, true) : 'bien', quieto = peorDe(nota(mm, LIMITES.mueve, true), golpe);
+      const quien = quieto === 'bien' || !cel ? '' : golpe !== 'bien' || cel.mm > mm / 2 ? 'celular' : 'cabeza';
+      poner('quieto', 'Quieto', quieto, quien, { celular: 'El celular se mueve. Apóyalo en algo firme.', cabeza: 'La cabeza se mueve. Apóyala y mira fijo.' }[quien] ?? 'Algo se mueve. Apoya el celular y la cabeza.');
       items.medidas = { ...m, px };
     }
     if (fps) poner('cuadros', 'Cuadros', nota(fps, LIMITES.fps), `${Math.round(fps)}/s`, fps < LIMITES.fps[0] ? 'La cámara va muy lenta. Busca más luz y cierra otras apps.' : 'Con pocos cuadros por segundo se ven nistagmos de hasta unos 3 Hz. Más luz puede subirlos.');

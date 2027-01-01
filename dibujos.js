@@ -2,8 +2,8 @@
 import { objetivo } from './pruebas.js';
 import { CASILLAS, suavizar } from './medidas.js';
 
-export const OSCURO = { OD: '#ff7b72', OI: '#6cb6ff', texto: '#e8edf2', suave: '#a3b0bd', linea: '#35404b', panel: '#1d232a', lenta: '#fff', banda: 'rgb(255 255 255 / .08)' };
-export const CLARO = { OD: '#c8322b', OI: '#1f6fd1', texto: '#14181d', suave: '#55606b', linea: '#d5dbe1', panel: '#fff', lenta: '#14181d', banda: 'rgb(20 24 29 / .07)' };
+export const OSCURO = { OD: '#ff7b72', OI: '#6cb6ff', texto: '#e8edf2', suave: '#a3b0bd', linea: '#35404b', panel: '#1d232a', lenta: '#fff', banda: 'rgb(255 255 255 / .08)', sacudida: 'rgb(246 200 80 / .28)' };
+export const CLARO = { OD: '#c8322b', OI: '#1f6fd1', texto: '#14181d', suave: '#55606b', linea: '#d5dbe1', panel: '#fff', lenta: '#14181d', banda: 'rgb(20 24 29 / .07)', sacudida: 'rgb(214 150 0 / .28)' };
 export const IZQ = 44, DER = 20, ABAJO = 20;
 export const equis = (t, desde, hasta, W) => IZQ + ((t - desde) / (hasta - desde)) * (W - IZQ - DER);
 const num = (v, n = 1) => v.toFixed(n).replace('.', ',');
@@ -45,12 +45,14 @@ function linea(g, pts, X, Y) {
   g.stroke();
 }
 
-/** Posición del ojo. `serie`: { OD: [[t, grados] | null...], OI }, `golpes`: { OD: latidos, OI }; `conPunto`: eje del blanco que se dibuja, o nada. */
-export function trazado(g, W, H, { serie, golpes, partes = [], conPunto, desde, hasta }, tema) {
+/** Posición del ojo. `serie`: { OD: [[t, grados] | null...], OI }, `golpes`: { OD: latidos, OI }; `tapados`: [[desde, hasta], ...]; `conPunto`: eje del blanco que se dibuja, o nada. */
+export function trazado(g, W, H, { serie, golpes, partes = [], tapados = [], conPunto, desde, hasta }, tema) {
   let tope = 10;
   for (const o of ['OD', 'OI']) for (const p of serie[o]) if (p) tope = Math.max(tope, Math.abs(p[1]) * 1.1);
   const Y = escalaY(g, W, H, tope, tema, '°'), X = (t) => equis(t, desde, hasta, W);
   escalaT(g, W, H, desde, hasta);
+  // Sacudidas del celular: ahí no se cuentan latidos.
+  for (const [a, b] of tapados) if (b > desde && a < hasta) { const x = X(Math.max(a, desde)); g.save(); g.fillStyle = tema.sacudida; g.fillRect(x, 0, X(Math.min(b, hasta)) - x, H - ABAJO); g.restore(); }
   // Partes de la prueba y, si lo hay, el recorrido del punto.
   for (const p of partes) {
     if (p.t0 > desde && p.t0 < hasta) { g.strokeStyle = tema.suave; g.beginPath(); g.moveTo(X(p.t0), 0); g.lineTo(X(p.t0), H - ABAJO); g.stroke(); }
