@@ -125,6 +125,15 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
 
+  // El punto fijo va junto a la cámara: arriba con el celular parado; acostado, al lado donde quedó.
+  const estilo = getComputedStyle(document.documentElement), borde = (k) => parseFloat(estilo.getPropertyValue(k)) || 0;
+  function juntoACamara(W, H, r) {
+    const giro = ((window.orientation ?? screen.orientation?.angle ?? 0) + 360) % 360, aire = r + 8;
+    if (W > H && giro === 90) return [borde('--iz') + aire, H / 2];
+    if (W > H && giro === 270) return [W - borde('--de') - aire, H / 2];
+    return [W / 2, borde('--ar') + aire];
+  }
+
   function dibujar(p, t) {
     const dpr = devicePixelRatio || 1, W = innerWidth, H = innerHeight, k = pxPorGrado();
     if (lienzo.width !== Math.round(W * dpr) || lienzo.height !== Math.round(H * dpr)) { lienzo.width = Math.round(W * dpr); lienzo.height = Math.round(H * dpr); }
@@ -138,10 +147,10 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
       const b = BARRA_GRADOS * k, corre = (((p.velocidad * (t - p.t0) * k) % (2 * b)) + 2 * b) % (2 * b);
       for (let x = corre - 2 * b; x < W; x += 2 * b) g.fillRect(x, 0, b, H);
     } else if (p.dibujo === 'punto') {
-      const x = W / 2 + (objetivo(p, t) ?? 0) * k, r = Math.max(5, 0.4 * k);
-      g.beginPath(); g.arc(x, H / 2, r, 0, 2 * Math.PI); g.fill();
+      const r = Math.max(5, 0.4 * k), [x, y] = p.hz || p.pasos ? [W / 2 + objetivo(p, t) * k, H / 2] : juntoACamara(W, H, r);
+      g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
       g.fillStyle = '#fff';
-      g.beginPath(); g.arc(x, H / 2, r / 4, 0, 2 * Math.PI); g.fill();
+      g.beginPath(); g.arc(x, y, r / 4, 0, 2 * Math.PI); g.fill();
     } else if (p.dibujo === 'flecha') {
       g.save();
       g.translate(W / 2, H / 2);

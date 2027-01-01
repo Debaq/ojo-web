@@ -4,13 +4,13 @@ import { partesCalibracion } from './calibrar.js';
 const ESPERA_S = 0.8; // inicio de cada parte que no se mide: el ojo recién llega
 
 export const PRUEBAS = {
-  espontaneo: { nombre: 'Espontáneo', que: '30 s · con y sin punto', ayuda: 'Primero se mira el punto; después desaparece y se sigue mirando al frente.' },
+  espontaneo: { nombre: 'Espontáneo', que: '30 s · con y sin punto', ayuda: 'Primero se mira el punto, que sale junto a la cámara; después desaparece y se sigue mirando al frente.' },
   mirada: { nombre: 'Posiciones de mirada', que: '40 s · centro y cuatro lados', ayuda: 'La cabeza queda quieta. En cada flecha, los ojos miran hacia ese lado, más allá del borde del teléfono.' },
   optocinetico: { nombre: 'Optocinético', que: '32 s · barras a ambos lados', ayuda: 'Se miran las barras al centro de la pantalla, sin elegir una para seguirla hasta el borde.' },
   pendular: { nombre: 'Pendular', que: '28 s · seguir un punto', ayuda: 'Se sigue el punto con los ojos, sin mover la cabeza.' },
   sacadas: { nombre: 'Sacadas', que: '30 s · un punto que salta', ayuda: 'Se mira el punto lo antes posible cada vez que cambia de lugar.' },
   calibracion: { nombre: 'Calibración', aparte: true, ayuda: 'El paciente mira en la hoja el número que se nombra, sin mover la cabeza. El celular va debajo de la hoja.' },
-  camara: { nombre: 'Mi cámara', aparte: true, ayuda: 'Hazla tú o alguien sin nistagmo: 12 segundos mirando el punto sin moverse, a unos 30 cm y con la luz que usarás.' },
+  camara: { nombre: 'Mi cámara', aparte: true, ayuda: 'Hazla tú o alguien sin nistagmo: 12 segundos mirando el punto junto a la cámara, sin moverse, a unos 30 cm y con la luz que usarás.' },
 };
 
 /** Partes de una prueba, con sus tiempos en s desde el inicio de la grabación. `medio`: medio ancho de la pantalla en grados. */
