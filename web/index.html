@@ -38,11 +38,17 @@
       <div><strong>Mejor como app</strong><p id="instalar-como">Usa toda la pantalla, también con el celular acostado, y funciona sin internet.</p></div>
       <button id="instalar-ya" class="boton principal" hidden>Instalar</button>
     </div>
-    <div id="caja-calibrar">
+    <div id="cajas">
+    <div id="caja-camara" class="caja">
+      <div><strong id="camara-titulo"></strong><p id="camara-texto"></p></div>
+      <div class="barra"><button id="ver-camara" class="boton" hidden>Detalle</button><button id="probar-camara" class="boton">Probar</button></div>
+    </div>
+    <div id="caja-calibrar" class="caja">
       <div><strong id="calibrar-titulo"></strong><p id="calibrar-texto"></p></div>
       <div class="barra"><button id="calibrar" class="boton">Calibrar</button><button id="quitar-calibracion" class="boton" hidden>Quitar</button></div>
     </div>
-    <div id="lista-pruebas"><button id="ir-calorica" class="prueba"><strong>Mariposa calórica</strong><span>Los videos de las cuatro irrigaciones</span></button></div>
+    </div>
+    <div id="lista-pruebas"><button id="ir-calorica" class="prueba"><strong>Mariposa calórica</strong><span>Los videos de las cuatro irrigaciones</span></button><button id="ir-cerca" class="prueba"><strong>Primer plano o Frenzel</strong><span>Un video de los ojos de cerca, con o sin lentes de +20</span></button></div>
     <p id="soltar-aqui" class="suave">También puedes arrastrar un video hasta aquí.</p>
     <p id="pie" class="suave">Los videos no salen de este equipo. <span id="version"></span></p>
   </section>
@@ -98,7 +104,7 @@
         <label class="suave">El video muestra
           <select id="modo" class="boton">
             <option value="cara">La cara</option>
-            <option value="dos">Solo los dos ojos (máscara)</option>
+            <option value="dos">Los dos ojos de cerca</option>
             <option value="OD">Solo el ojo derecho</option>
             <option value="OI">Solo el ojo izquierdo</option>
           </select>
@@ -151,6 +157,7 @@
   <p id="preparar-ayuda" class="suave"></p>
   <video id="previa" muted playsinline></video>
   <p id="cara-estado" role="status"></p>
+  <ul id="semaforo"></ul>
   <div class="barra">
     <label id="ajuste-velocidad" class="suave">Velocidad de las barras
       <select id="velocidad-barras" class="boton"><option value="10">10 °/s</option><option value="20" selected>20 °/s</option><option value="30">30 °/s</option><option value="40">40 °/s</option></select>
@@ -162,6 +169,27 @@
     <label class="suave"><input id="voz" type="checkbox" checked> Instrucciones en voz alta</label>
   </div>
   <div class="barra"><button id="empezar" class="boton principal" disabled>Empezar</button><button id="cancelar-prueba" class="boton">Cancelar</button></div>
+</dialog>
+<dialog id="pasos-cerca" aria-labelledby="cerca-titulo">
+  <h2 id="cerca-titulo">Primer plano o Frenzel <small>en prueba</small></h2>
+  <ol>
+    <li>Graba con la cámara trasera, a 60 cuadros por segundo si tu celular lo permite.</li>
+    <li>Deja el ojo centrado y grande, de comisura a comisura. Si son los dos, uno en cada mitad del video.</li>
+    <li>Ilumina de lado, para que la luz no se refleje sobre la pupila ni en el lente.</li>
+    <li>Apoya el celular y la cabeza: aquí el movimiento de la cabeza no se descuenta.</li>
+  </ol>
+  <p>¿Qué muestra el video?</p>
+  <div class="barra">
+    <label class="boton principal">Los dos ojos<input type="file" accept="video/*" data-cerca="dos"></label>
+    <label class="boton">Ojo derecho<input type="file" accept="video/*" data-cerca="OD"></label>
+    <label class="boton">Ojo izquierdo<input type="file" accept="video/*" data-cerca="OI"></label>
+  </div>
+  <div class="barra"><button id="cerrar-cerca" class="boton">Cancelar</button></div>
+</dialog>
+<dialog id="detalle-camara" aria-labelledby="detalle-camara-titulo">
+  <h2 id="detalle-camara-titulo">Qué puede medir esta cámara</h2>
+  <div id="detalle-camara-cuerpo"></div>
+  <div class="barra"><button id="cerrar-camara" class="boton principal">Cerrar</button></div>
 </dialog>
 <dialog id="pasos-calibrar" aria-labelledby="pasos-titulo">
   <form id="form-calibrar" method="dialog">
@@ -182,7 +210,7 @@
   <p>Una app gratis para quienes evalúan el sistema vestibular. Todo se calcula en este equipo: los videos no se suben a ninguna parte.</p>
   <dl>
     <div><dt>Graba</dt><dd>El celular muestra el estímulo y filma los ojos con la cámara frontal, a unos 30 cm y con buena luz.</dd></div>
-    <div><dt>Abre un video</dt><dd>De la cara completa, o de una máscara de VNG con los dos ojos. Con lentes de Frenzel o de +20 está en prueba.</dd></div>
+    <div><dt>Abre un video</dt><dd>De la cara completa, o de los ojos de cerca. Con lentes de Frenzel o de +20 está en prueba.</dd></div>
     <div><dt>Obtén</dt><dd>Dirección, frecuencia y fase lenta del nistagmo; ganancia del seguimiento, sacadas, mariposa calórica y un informe en PDF.</dd></div>
     <div><dt>Ten en cuenta</dt><dd>Sin calibrar, los grados son aproximados; con la hoja de calibración se ajustan a cada paciente. Con 30 cuadros por segundo detecta nistagmos de hasta unos 3 Hz.</dd></div>
   </dl>

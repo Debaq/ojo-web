@@ -10,6 +10,7 @@ export const PRUEBAS = {
   pendular: { nombre: 'Pendular', que: '28 s · seguir un punto', ayuda: 'Se sigue el punto con los ojos, sin mover la cabeza.' },
   sacadas: { nombre: 'Sacadas', que: '30 s · un punto que salta', ayuda: 'Se mira el punto lo antes posible cada vez que cambia de lugar.' },
   calibracion: { nombre: 'Calibración', aparte: true, ayuda: 'El paciente mira en la hoja el número que se nombra, sin mover la cabeza. El celular va debajo de la hoja.' },
+  camara: { nombre: 'Mi cámara', aparte: true, ayuda: 'Hazla tú o alguien sin nistagmo: 12 segundos mirando el punto sin moverse, a unos 30 cm y con la luz que usarás.' },
 };
 
 /** Partes de una prueba, con sus tiempos en s desde el inicio de la grabación. `medio`: medio ancho de la pantalla en grados. */
@@ -17,6 +18,7 @@ export function planear(tipo, { velocidad = 20, medio = 6, hoja } = {}, azar = M
   const amplitud = Math.round(Math.min(10, 0.8 * medio) * 10) / 10;
   let partes;
   if (tipo === 'calibracion') partes = partesCalibracion(hoja);
+  else if (tipo === 'camara') partes = [{ nombre: 'Mirando el punto', dura: 12, voz: 'Mire el punto sin moverse', dibujo: 'punto' }];
   else if (tipo === 'espontaneo') partes = [
     { nombre: 'Mirando el punto', dura: 15, voz: 'Mire el punto', dibujo: 'punto' },
     { nombre: 'Sin punto', dura: 15, voz: 'Siga mirando al frente', dibujo: 'nada' },

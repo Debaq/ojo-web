@@ -9,6 +9,7 @@ const OJOS = {
   OI: { der: 362, izq: 263, sup: 386, inf: 374, iris: 473 },
 };
 const CERRADO = 0.15; // apertura / ancho del ojo; bajo esto es parpadeo
+const ASIENTA = 4; // pasadas para acomodar el recorte al empezar un tramo
 const REINTENTO_S = 0.5; // sin cara a la vista, cada cuánto se vuelve a buscar
 
 export async function cargarCara() {
@@ -79,6 +80,15 @@ export async function cargarCara() {
     return null;
   }
 
+  // Los puntos dependen un poco del recorte: sin esto, los primeros cuadros de cada tramo salen corridos unos 2 grados.
+  function asentar(fuente, z) {
+    for (let i = 0; i < ASIENTA && z; i++) {
+      const r = correr(fuente, z);
+      z = r.presencia < 0.5 ? null : encuadrar(r.pts);
+    }
+    return z;
+  }
+
   const medir = crearMedidor();
   let nueva = false, zona = null, intento = -Infinity;
 
@@ -90,14 +100,14 @@ export async function cargarCara() {
     if (nueva) medir.olvidar();
     if (nueva && zona) {
       // La semilla viene de otro momento del video: se afina antes de medir.
-      const r = correr(fuente, zona);
-      zona = r.presencia < 0.5 ? null : encuadrar(r.pts);
+      zona = asentar(fuente, zona);
     }
     nueva = false;
     if (!zona) {
       if (Math.abs(t - intento) < REINTENTO_S && t > intento) return null;
       intento = t;
       zona = rastrear(fuente, W, H);
+      zona &&= asentar(fuente, zona);
       if (!zona) return null;
     }
     let r = correr(fuente, zona);

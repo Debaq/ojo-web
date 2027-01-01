@@ -7,7 +7,8 @@ const DIBUJOS = {
   sacadas: '<circle cx="20" cy="28" r="7" opacity=".3"/><circle cx="76" cy="28" r="7" opacity=".3"/><circle class="salta" cx="20" cy="28" r="7"/>',
   calorica: '<path d="M48 28C36 20 24 16 12 16c7 8 7 18 0 27 14 0 26-6 36-15z" fill="var(--od)"/><path d="M48 28C60 14 72 6 84 5c-8 14-8 30 0 46-14-3-26-11-36-23z" fill="var(--oi)"/>',
 };
-const DESDE = { espontaneo: 30, mirada: 13, pendular: 13, sacadas: 12, calorica: 11 }; // para que todos partan del mismo borde
+DIBUJOS.cerca = '<path d="M14 28Q48-6 82 28Q48 62 14 28z" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="48" cy="28" r="13" opacity=".45"/><circle cx="48" cy="28" r="6"/>';
+const DESDE = { espontaneo: 30, mirada: 13, pendular: 13, sacadas: 12, calorica: 11, cerca: 12 }; // para que todos partan del mismo borde
 export function ponerIcono(boton, id) {
   const d = document.createElement('div');
   d.className = 'icono';
