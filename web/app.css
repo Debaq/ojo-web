@@ -27,6 +27,7 @@ dialog p { margin: 8px 0; }
 #cara-estado { min-height: 1.5em; }
 #cara-estado.bien { color: #7ee2a0; }
 #cara-estado.regular { color: #f2cc60; }
+.aviso-celular { color: #f2cc60; }
 #cara-estado.mal { color: #ffa198; }
 #semaforo { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 #semaforo li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; padding: 6px 8px; border-radius: 8px; background: var(--panel); font-size: .92rem; }

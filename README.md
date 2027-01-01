@@ -20,8 +20,10 @@ Sin calibrar, los grados son aproximados: se calculan con un iris promedio. Con 
 
 ## Antes de grabar
 
-- **Semáforo**: con la cámara abierta avisa si falta luz, si los ojos salen chicos o borrosos, si algo se mueve y cuántos cuadros por segundo llegan de verdad.
+- **Semáforo**: con la cámara abierta avisa si falta luz, si los ojos salen chicos o borrosos, si se mueve el celular o la cabeza y cuántos cuadros por segundo llegan de verdad.
 - **Mi cámara**: 12 segundos mirando un punto. A esa grabación se le suman nistagmos simulados y se muestra cuáles encuentra la app con ese celular y esa luz.
+
+Al grabar también se lee el sensor de movimiento del celular. Los tramos con sacudidas no se miden y quedan marcados en el trazado; si los ojos llevan el mismo ritmo que el celular, la app avisa que puede ser su temblor y no un nistagmo. El iPhone pide permiso para usarlo; sin él, todo lo demás funciona igual.
 
 ## Cómo está hecho
 
@@ -29,6 +31,7 @@ La red que ubica la cara y el iris (478 puntos, pesos de MediaPipe FaceLandmarke
 
 - `pruebas.js` y `grabar.js`: estímulos y grabación.
 - `condiciones.js` y `camara.js`: el semáforo y la prueba de la cámara.
+- `celular.js`: sensor de movimiento, sacudidas y comparación de ritmos.
 - `mp4.js`: lectura del video cuadro a cuadro.
 - `cara.js` y `fino.js`: posición del ojo. La red sirve de guía y la medida horizontal sale del borde del iris y del registro de la piel que lo rodea.
 - `nistagmo.js`: latidos y fase lenta.
