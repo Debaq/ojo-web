@@ -25,7 +25,7 @@ export function pdfDeJpeg(jpeg, w, h) {
  * `bloques`: [{ titulo, alto, dibujo(g, W, H, tema) } | { grande, datos } | { tabla: [[...]...] } | { texto }].
  * Devuelve el PDF y el lienzo. Si no caben, los gráficos se achican en proporción.
  */
-export async function hacerInforme({ titulo, paciente, notas, bloques }) {
+export async function hacerInforme({ titulo, paciente, notas, bloques, precision }) {
   const cv = document.createElement('canvas');
   cv.width = Math.round(ANCHO * NITIDEZ);
   cv.height = Math.round(ALTO * NITIDEZ);
@@ -85,7 +85,7 @@ export async function hacerInforme({ titulo, paciente, notas, bloques }) {
   const tope = ALTO - 58, fijo = armar(0, false), alto = armar(1, false);
   armar(Math.min(1, Math.max(0.35, (tope - fijo) / (alto - fijo || 1))), true);
   letra('11px', CLARO.suave);
-  g.fillText('Grados aproximados, calculados con el tamaño del iris y sin calibración. Análisis hecho en el equipo con ojo-web.', BORDE, ALTO - 38);
+  g.fillText(`${precision} Análisis hecho en el equipo con ojo-web.`, BORDE, ALTO - 38);
   const b = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.92));
   return pdfDeJpeg(new Uint8Array(await b.arrayBuffer()), cv.width, cv.height);
 }

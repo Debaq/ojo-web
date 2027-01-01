@@ -8,7 +8,7 @@ const BARRA_GRADOS = 2.5; // ancho de cada barra
 const cuando = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** `mirarCara(video)` dice si se ven los dos ojos; `alTerminar(video, prueba)` recibe la grabación. */
-export function prepararPruebas({ mirarCara, alTerminar, fallo }) {
+export function prepararPruebas({ mirarCara, alTerminar, fallo, bajar }) {
   let tipo = null, camara = null, corriendo = null, vigilante = 0, turno = 0;
   const previa = $('previa'), lienzo = $('estimulo'), escenario = $('escenario');
 
@@ -22,6 +22,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo }) {
   };
 
   for (const [id, p] of Object.entries(PRUEBAS)) {
+    if (p.aparte) continue;
     const b = document.createElement('button');
     b.className = 'prueba';
     b.append(Object.assign(document.createElement('strong'), { textContent: p.nombre }), Object.assign(document.createElement('span'), { textContent: p.que }));
@@ -39,6 +40,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo }) {
     $('preparar-nombre').textContent = PRUEBAS[id].nombre;
     $('preparar-ayuda').textContent = PRUEBAS[id].ayuda;
     $('ajuste-velocidad').hidden = id !== 'optocinetico';
+    $('ajuste-distancia').hidden = $('ajuste-ancho').hidden = id === 'calibracion';
     $('empezar').disabled = true;
     $('cara-estado').textContent = 'Abriendo la cámara…';
     $('preparar').showModal();
@@ -127,7 +129,7 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo }) {
   }
 
   async function correr() {
-    const flujo = camara, plan = planear(tipo, { velocidad: +$('velocidad-barras').value, medio: innerWidth / 2 / pxPorGrado() });
+    const flujo = camara, plan = planear(tipo, { velocidad: +$('velocidad-barras').value, medio: innerWidth / 2 / pxPorGrado(), hoja: { distancia: 10 * $('hoja-distancia').value, escala: $('hoja-regla').value / 10 } });
     let vivo = true, grabador = null, pantalla = null;
     corriendo = { cancelar: () => { vivo = false; if (grabador?.state === 'recording') grabador.stop(); pantalla?.release().catch(() => {}); speechSynthesis?.cancel(); } };
     try {
@@ -168,6 +170,17 @@ export function prepararPruebas({ mirarCara, alTerminar, fallo }) {
     }
   }
 
+  // La hoja se pide antes: el iPhone solo deja compartir justo después de tocar.
+  let hoja = null;
+  const abrirHoja = () => {
+    hoja ??= fetch('hoja-calibracion.pdf').then((r) => (r.ok ? r.blob() : Promise.reject(new Error('No se pudo abrir la hoja.')))).catch((e) => { hoja = null; throw e; });
+    hoja.catch(() => {});
+    return hoja;
+  };
+  $('calibrar').onclick = () => { abrirHoja(); $('pasos-calibrar').showModal(); };
+  $('bajar-hoja').onclick = () => abrirHoja().then((b) => bajar(b, 'hoja-calibracion.pdf')).catch(fallo);
+  $('cerrar-calibrar').onclick = () => $('pasos-calibrar').close();
+  $('form-calibrar').onsubmit = () => { abrir('calibracion'); };
   $('empezar').onclick = correr;
   $('cancelar-prueba').onclick = cerrar;
   $('preparar').addEventListener('cancel', (e) => { e.preventDefault(); cerrar(); });

@@ -5,6 +5,7 @@ import { abrirPista, recorrer, tramos } from './mp4.js';
 import { latidos, resumir } from './nistagmo.js';
 import { amplitudSacadas, deLaParte, gananciaPendular, objetivo } from './pruebas.js';
 import { prepararPruebas } from './grabar.js';
+import { aGrados, calibrar } from './calibrar.js';
 import { CASILLAS, PARESIA_MAX, PREPONDERANCIA_MAX, contar, culminar, irrigacion, jongkees, promediar, puntos, unir } from './medidas.js';
 import { DER, IZQ, OSCURO, equis, faseLenta, latidoTipico, mapaMirada, mariposa, preparar, trazado } from './dibujos.js';
 import { hacerInforme } from './informe.js';
@@ -15,7 +16,6 @@ const $ = (id) => document.getElementById(id);
 const video = $('video'), encima = $('encima');
 const COLOR = OSCURO;
 const IRIS_MM = 11.7 / 2; // radio del iris
-const GIRO_MM = 10.5; // del centro de giro del ojo al plano del iris
 const PAGINA_S = 15; // ventana de los gráficos en videos largos
 const ARRASTRE = 0.2; // fase lenta mínima de un eje respecto del eje mayor
 const DESTELLO_S = 0.18; // cuánto queda encendida la flecha tras cada latido
@@ -39,6 +39,8 @@ let analizando = 0; // número del análisis en curso; 0 = ninguno
 let ultimo = 0, perdidos = 0;
 let prueba = null; // la prueba grabada con la app: partes y tiempos del estímulo
 let grabado = null; // archivo de esa grabación
+let calibracion = null; // la del paciente actual: { modo, ojos, error, maximo, cuando }
+let enUso = null; // la que se aplicó a lo que está a la vista
 let ventana = null; // tramo de tiempo dibujado en los gráficos
 
 const SIN_RESPUESTA_S = 25; // un hilo callado más que esto se da por perdido
@@ -142,13 +144,12 @@ function anclar() {
   }
 }
 
-/** Posición en grados aproximados: h + = derecha del paciente, v + = arriba. */
+/** Posición en grados: h + = derecha del paciente, v + = arriba. */
 function grados(i, o) {
   const c = centro[o];
   if (!i || !c) return null;
-  const g = (px) => (Math.asin(Math.max(-1, Math.min(1, ((px / c.r) * IRIS_MM) / GIRO_MM))) * 180) / Math.PI;
   const p = lugar(i);
-  return { h: g(c.x - p.x), v: g(c.y - p.y) };
+  return aGrados((c.x - p.x) / c.r, (c.y - p.y) / c.r, enUso?.ojos[o]);
 }
 
 const EJES = { h: ['horizontal', 'derecha', 'izquierda'], v: ['vertical', 'arriba', 'abajo'] };
@@ -208,6 +209,76 @@ function analizar() {
   }));
   $('tabla-detalle').hidden = false;
   ponerEstado();
+}
+
+// ---- Calibración del paciente: vale por el día, hasta que se quite o se repita ----
+const GUARDADA = 'ojo-web-calibracion';
+const precision = (c) => (c ? `Grados calibrados con el paciente, error medio ${num(c.error, 1)}°.` : 'Grados aproximados, sin calibrar.');
+function ponerCalibracion(c) {
+  calibracion = c;
+  try { if (c) localStorage.setItem(GUARDADA, JSON.stringify(c)); else localStorage.removeItem(GUARDADA); } catch {}
+  // Las irrigaciones ya medidas quedarían con otros grados: se analizan de nuevo.
+  for (const [k, x] of Object.entries(calor)) if (x.resp && x.cal !== c && x.modo === 'cara') calor[k] = { archivo: x.archivo };
+  mostrarCalibracion();
+}
+function mostrarCalibracion() {
+  const c = calibracion;
+  $('caja-calibrar').classList.toggle('lista', Boolean(c));
+  $('calibrar-titulo').textContent = c ? `Calibrado, error medio ${num(c.error, 1)}°` : 'Sin calibrar';
+  $('calibrar-texto').textContent = c ? `Hecho a las ${new Date(c.cuando).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}. Vale solo para esa persona: quítalo al cambiar de paciente.` : 'Los grados son aproximados. Con una hoja impresa se ajustan a cada paciente en medio minuto.';
+  $('calibrar').textContent = c ? 'Repetir' : 'Calibrar';
+  $('quitar-calibracion').hidden = !c;
+}
+$('quitar-calibracion').onclick = () => ponerCalibracion(null);
+try {
+  const c = JSON.parse(localStorage.getItem(GUARDADA));
+  if (c && new Date(c.cuando).toDateString() === new Date().toDateString()) calibracion = c;
+} catch {}
+mostrarCalibracion();
+
+function analizarCalibracion() {
+  golpes = { OD: { h: [], v: [] }, OI: { h: [], v: [] } };
+  principal = celdas = enUso = null;
+  vivos = [];
+  const de = (o) => muestras.filter((m) => m[o]).map((m) => { const p = lugar(m[o]), r = centro[o].r; return [m.t, -p.x / r, -p.y / r]; });
+  // Dónde queda la cara en la imagen, en mm, según los dos ojos.
+  const cabeza = modo() !== 'cara' ? [] : muestras.filter((m) => m.OD && m.OI).map((m) => {
+    const r = (centro.OD.px + centro.OI.px) / 2, en = (k) => ((m.OD[k] - m.OD.rel[k] * m.OD.r + m.OI[k] - m.OI.rel[k] * m.OI.r) / 2 / r) * IRIS_MM;
+    return [m.t, en('x'), en('y')];
+  });
+  const r = calibrar({ OD: de('OD'), OI: de('OI') }, cabeza, prueba.partes);
+  const hijos = [], boton = (texto, f, clase = 'boton') => { const b = crear('button', texto, clase); b.onclick = f; return b; }, barra = crear('div', '', 'barra');
+  escrito = { notas: [] };
+  if (r.ok) {
+    ponerCalibracion({ modo: modo(), ojos: r.ojos, error: r.error, maximo: r.maximo, cuando: Date.now() });
+    enUso = calibracion;
+    // El centro es donde miraba el 1.
+    for (const o of ['OD', 'OI']) { centro[o].x = -r.centro[o][0] * centro[o].r; centro[o].y = -r.centro[o][1] * centro[o].r; }
+    anclar();
+    escrito.notas.push(`Error medio ${num(r.error, 1)}°, máximo ${num(r.maximo, 1)}°. Sin calibrar habría sido ${num(r.antes, 1)}°.`, 'El error se mide con los puntos 6 a 9, que no se usan para calibrar.');
+    barra.append(boton('Seguir con las pruebas', () => $('inicio').click(), 'boton principal'));
+  } else escrito.notas.push(r.motivo);
+  barra.append(boton('Repetir', () => { $('inicio').click(); $('calibrar').click(); }, r.ok ? 'boton' : 'boton principal'));
+  hijos.push(crear('strong', r.ok ? 'Calibración lista' : 'La calibración no sirvió', 'nombre-prueba'), ...escrito.notas.map((n) => crear('p', n)));
+  if (r.filas) {
+    const par = (x) => `${num(x.h, 1)}° / ${num(x.v, 1)}°`;
+    escrito.tabla = [['Punto', 'Real (horizontal / vertical)', 'Derecho', 'Izquierdo'], ...r.filas.map((f) => [String(f.n), par(f.blanco), par(f.OD), par(f.OI)])];
+    hijos.push(hacerTabla(escrito.tabla));
+  }
+  $('resultado').replaceChildren(...hijos, barra);
+  $('nistagmo').replaceChildren();
+  $('tabla-detalle').hidden = true;
+  ponerEstado();
+}
+
+function hacerTabla([cabeza, ...filas]) {
+  const tabla = crear('table'), thead = crear('thead'), tbody = crear('tbody'), tr = crear('tr'), marco = crear('div', '', 'desliza');
+  tr.append(...cabeza.map((c) => crear('th', c)));
+  thead.append(tr);
+  for (const f of filas) { const x = crear('tr'); x.append(...f.map((c) => crear('td', c))); tbody.append(x); }
+  tabla.append(thead, tbody);
+  marco.append(tabla);
+  return marco;
 }
 
 /** Resultado de una prueba grabada con la app: una fila por parte. */
@@ -281,14 +352,7 @@ function analizarPrueba() {
     if (okn) notas.push(`Barras a ${Math.abs(prueba.partes[0].velocidad)} °/s. Ganancia: fase lenta sobre la velocidad de las barras.`);
   }
   escrito = { tabla: [cabeza, ...filas], notas };
-  const tabla = crear('table'), thead = crear('thead'), tbody = crear('tbody'), tr = crear('tr');
-  tr.append(...cabeza.map((c) => crear('th', c)));
-  thead.append(tr);
-  for (const f of filas) { const x = crear('tr'); x.append(...f.map((c) => crear('td', c))); tbody.append(x); }
-  tabla.append(thead, tbody);
-  const marco = crear('div', '', 'desliza');
-  marco.append(tabla);
-  $('resultado').replaceChildren(crear('strong', prueba.nombre, 'nombre-prueba'), marco, ...notas.map((n) => crear('p', n, 'suave')));
+  $('resultado').replaceChildren(crear('strong', prueba.nombre, 'nombre-prueba'), hacerTabla(escrito.tabla), ...notas.map((n) => crear('p', n, 'suave')));
   $('nistagmo').replaceChildren(...detalle.map(([o, ...c]) => { const x = crear('tr'); x.append(crear('td', o === 'OD' ? 'Derecho' : 'Izquierdo', o.toLowerCase()), ...c.map((k) => crear('td', k))); return x; }));
   $('tabla-detalle').hidden = !detalle.length;
   ponerEstado();
@@ -312,7 +376,7 @@ const serieDe = (eje, desde, hasta) => {
   const ver = muestras.filter((m) => m.t >= desde && m.t <= hasta);
   return Object.fromEntries(['OD', 'OI'].map((o) => [o, ver.map((m) => { const p = grados(m[o], o); return p && [m.t, p[eje]]; })]));
 };
-const datosTrazado = (eje, desde, hasta) => ({ serie: serieDe(eje, desde, hasta), golpes: { OD: golpes.OD?.[eje], OI: golpes.OI?.[eje] }, partes: prueba?.partes, conPunto: eje === 'h', desde, hasta });
+const datosTrazado = (eje, desde, hasta) => ({ serie: serieDe(eje, desde, hasta), golpes: { OD: golpes.OD?.[eje], OI: golpes.OI?.[eje] }, partes: prueba?.partes, conPunto: eje === 'h' || prueba?.tipo === 'calibracion' ? eje : null, desde, hasta });
 function datosLenta() {
   const [desde, hasta] = tramoVideo(), { eje } = principal;
   const pts = { OD: puntos(golpes.OD?.[eje] ?? []), OI: puntos(golpes.OI?.[eje] ?? []) };
@@ -513,6 +577,7 @@ async function procesar(semilla = null) {
   ventana = null;
   $('resultado').replaceChildren();
   $('nistagmo').replaceChildren();
+  $('precision').textContent = '';
   $('estado').textContent = '';
   $('jugar').disabled = $('guardar').disabled = $('informe').disabled = true;
   $('vivo').hidden = true;
@@ -570,7 +635,10 @@ async function procesar(semilla = null) {
 /** Con las muestras listas: resultado, gráficos y reproducción. */
 function presentar() {
   centrar();
-  if (prueba) analizarPrueba(); else analizar();
+  const ya = casilla && calor[casilla]?.resp && calor[casilla];
+  enUso = ya ? ya.cal : calibracion?.modo === modo() ? calibracion : null;
+  if (prueba?.tipo === 'calibracion') analizarCalibracion(); else if (prueba) analizarPrueba(); else analizar();
+  $('precision').textContent = prueba?.tipo === 'calibracion' ? '' : precision(enUso) + (calibracion && !enUso ? ' La calibración se hizo con la cara a la vista y no sirve para este modo.' : '');
   $('jugar').disabled = $('guardar').disabled = $('informe').disabled = false;
   $('vivo').hidden = false;
   $('vivo').classList.toggle('sin-latidos', !vivos.length);
@@ -844,7 +912,7 @@ function seguirCalorica() {
   $('ayuda').textContent = '';
 }
 function guardarCasilla() {
-  calor[casilla] = { archivo: calor[casilla].archivo, muestras, modo: modo(), marcada, fin: muestras.at(-1).t, resp: irrigacion(muestras, (o) => crudos[o]?.h ?? []) };
+  calor[casilla] = { archivo: calor[casilla].archivo, muestras, modo: modo(), marcada, cal: enUso, fin: muestras.at(-1).t, resp: irrigacion(muestras, (o) => crudos[o]?.h ?? []) };
   if (enCola) seguirCola();
 }
 function fallaCasilla(e) {
@@ -880,7 +948,8 @@ $('informe').onclick = () => {
   pedirInforme(() => {
     const bloques = [], ojos = ['OD', 'OI'].filter((o) => centro[o]);
     for (const [grande, datos] of escrito.hallazgos ?? []) bloques.push({ grande, datos });
-    if (escrito.tabla) bloques.push({ tabla: escrito.tabla.map((f) => f.map(String)) }, ...escrito.notas.map((texto) => ({ texto })));
+    if (escrito.tabla) bloques.push({ tabla: escrito.tabla.map((f) => f.map(String)) });
+    bloques.push(...(escrito.notas ?? []).map((texto) => ({ texto })));
     const m = muestraEn(video.currentTime);
     bloques.push({ titulo: `Ojos: ${ojos.map((o) => (o === 'OD' ? 'derecho' : 'izquierdo')).join(' e ')}`, alto: 130, dibujo: (g, W, H) => ojos.forEach((o, i) => { g.save(); g.translate(i * (1.5 * H + 12), 0); g.beginPath(); g.rect(0, 0, 1.5 * H, H); g.clip(); ampliar(g, 1.5 * H, H, o, m); g.restore(); }) });
     // El tramo de la culminación; en las pruebas grabadas, todo.
@@ -894,7 +963,7 @@ $('informe').onclick = () => {
       bloques.push({ titulo: 'Nistagmo según la mirada, visto de frente (la derecha del paciente queda a la izquierda)', alto: 280, dibujo: (g, W, H, tema) => mapaMirada(g, W, H, celdas, tema) });
       if (alexander()) bloques.push({ texto: alexander() });
     }
-    return { titulo: prueba?.nombre ?? 'Movimientos oculares', bloques, archivo: `informe-${prueba?.tipo ?? 'movimientos-oculares'}.pdf` };
+    return { precision: precision(enUso), titulo: prueba?.nombre ?? 'Movimientos oculares', bloques, archivo: `informe-${prueba?.tipo ?? 'movimientos-oculares'}.pdf` };
   });
 };
 $('informe-calorica').onclick = () => pedirInforme(() => {
@@ -907,12 +976,14 @@ $('informe-calorica').onclick = () => pedirInforme(() => {
     bloques.push({ titulo: `Fase lenta en el tiempo: ${dos.map(([c]) => minuscula(c.nombre)).join(' | ')}`, alto: 130, dibujo: (g, W, H, tema) => dos.forEach(([, d], k) => { g.save(); g.translate((k * W) / 2, 0); faseLenta(g, W / 2, H, d, tema); g.restore(); }) });
   }
   bloques.push({ texto: `Medido en el ojo ${j.ojo === 'OD' ? 'derecho' : 'izquierdo'}, el mismo en todas las irrigaciones.` });
-  return { titulo: 'Prueba calórica', bloques, archivo: 'informe-calorica.pdf' };
+  const cal = Object.values(calor).filter((x) => x.resp).map((x) => x.cal);
+  return { precision: precision(cal.every(Boolean) ? cal[0] : null), titulo: 'Prueba calórica', bloques, archivo: 'informe-calorica.pdf' };
 });
 
 prepararPruebas({
   fallo,
   alTerminar: abrir,
+  bajar,
   async mirarCara(v) {
     await listo;
     if (!buscarCara) throw noCarga ?? new Error('No se pudo cargar la red.');
