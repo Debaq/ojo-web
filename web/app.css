@@ -131,6 +131,15 @@ textarea { resize: vertical; }
 #bienvenida dd { margin: 0; color: #c4ced8; }
 #bienvenida .barra { margin-bottom: 0; }
 #entendido { width: 100%; justify-content: center; }
+#caja-calibrar { display: flex; gap: 10px 20px; align-items: center; justify-content: space-between; margin-top: 12px; padding: 12px 16px; border: 1px solid var(--linea); border-radius: 14px; }
+#caja-calibrar.lista { border-color: #3fb950; }
+#caja-calibrar p { margin: 2px 0 0; color: var(--suave); font-size: .92rem; }
+#caja-calibrar .barra { margin: 0; flex: none; }
+#pasos-calibrar ol { padding-left: 22px; display: grid; gap: 10px; }
+#bajar-hoja { margin-left: 6px; }
+#pasos-calibrar .medida { white-space: nowrap; }
+#pasos-calibrar input { width: 5.5em; }
+#resultado > .barra { margin: 12px 0; }
 @media (pointer: coarse) { #soltar-aqui { display: none; } }
 @media (max-width: 640px) {
   header { flex-wrap: nowrap; padding-top: calc(8px + var(--ar)); padding-bottom: 8px; }
@@ -138,6 +147,7 @@ textarea { resize: vertical; }
   header .boton { padding: 8px 12px; }
   h1 { font-size: 1rem; line-height: 1.15; }
   header:has(#inicio:not([hidden])) h1 span { display: none; }
+  #caja-calibrar.lista { flex-wrap: wrap; }
   #portada { grid-template-columns: 1fr; padding: 16px; }
   #ojo-vivo { order: -1; max-height: 92px; }
   #portada p { margin: 6px 0 0; }
@@ -156,7 +166,8 @@ textarea { resize: vertical; }
   #portada h2 { font-size: 1.3rem; }
   #portada p { display: none; }
   #ojo-vivo { max-height: 84px; }
-  #instalar { padding: 8px 14px; margin-top: 8px; }
+  #instalar, #caja-calibrar { padding: 6px 14px; margin-top: 8px; }
+  #caja-calibrar:not(.lista) p { display: none; }
   #portada .enlace { padding: 4px 0; }
   #lista-pruebas { gap: 8px; margin: 10px 0; }
   .prueba { padding: 8px 12px; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; }
@@ -182,7 +193,7 @@ textarea { resize: vertical; }
   #bienvenida > .barra:last-child { bottom: -12px; padding: 6px 0 8px; }
 }
 /* El botón que sigue siempre a la vista. */
-#preparar > .barra:last-child, #bienvenida > .barra:last-child { position: sticky; bottom: -18px; background: var(--fondo); padding: 10px 0 14px; margin: 0; }
+#preparar > .barra:last-child, #bienvenida > .barra:last-child, #form-calibrar > .barra:last-child { position: sticky; bottom: -18px; background: var(--fondo); padding: 10px 0 14px; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .iris, .traza, .punto, .corre, .va, .salta { animation: none; } .traza { transform: translateX(204px); } }
 #sin-vng { border: 1px solid var(--linea); border-radius: 14px; padding: 4px 16px; }
 #sin-vng summary { min-height: 44px; display: list-item; padding: 10px 0; }

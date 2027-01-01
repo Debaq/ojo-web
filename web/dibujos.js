@@ -45,7 +45,7 @@ function linea(g, pts, X, Y) {
   g.stroke();
 }
 
-/** Posición del ojo. `serie`: { OD: [[t, grados] | null...], OI }, `golpes`: { OD: latidos, OI }. */
+/** Posición del ojo. `serie`: { OD: [[t, grados] | null...], OI }, `golpes`: { OD: latidos, OI }; `conPunto`: eje del blanco que se dibuja, o nada. */
 export function trazado(g, W, H, { serie, golpes, partes = [], conPunto, desde, hasta }, tema) {
   let tope = 10;
   for (const o of ['OD', 'OI']) for (const p of serie[o]) if (p) tope = Math.max(tope, Math.abs(p[1]) * 1.1);
@@ -55,11 +55,11 @@ export function trazado(g, W, H, { serie, golpes, partes = [], conPunto, desde, 
   for (const p of partes) {
     if (p.t0 > desde && p.t0 < hasta) { g.strokeStyle = tema.suave; g.beginPath(); g.moveTo(X(p.t0), 0); g.lineTo(X(p.t0), H - ABAJO); g.stroke(); }
     if (p.nombre && p.t1 > desde && p.t0 < hasta) { g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(p.nombre, X(Math.max(p.t0, desde)) + 5, 3, X(Math.min(p.t1, hasta)) - X(Math.max(p.t0, desde)) - 8); }
-    if (conPunto && objetivo(p, p.t0) !== null) {
+    if (conPunto && objetivo(p, p.t0, conPunto) !== null) {
       g.strokeStyle = tema.texto;
       g.setLineDash([4, 4]);
       const v = [];
-      for (let t = Math.max(p.t0, desde); t < Math.min(p.t1, hasta); t += 1 / 30) v.push([t, objetivo(p, t)]);
+      for (let t = Math.max(p.t0, desde); t < Math.min(p.t1, hasta); t += 1 / 30) v.push([t, objetivo(p, t, conPunto)]);
       linea(g, v, X, Y);
       g.setLineDash([]);
     }

@@ -16,7 +16,7 @@ También analiza videos ya grabados (MP4 o MOV de preferencia): con toda la cara
 
 Al reproducir muestra los dos ojos ampliados, con un contador de latidos. Después, la fase lenta en el tiempo, el latido típico y, en las posiciones de la mirada, un mapa con flechas. Con los videos de las cuatro irrigaciones arma la mariposa calórica y calcula paresia y preponderancia (Jongkees). Todo se puede guardar en un informe PDF de una página.
 
-Los grados son aproximados: se calculan con el tamaño del iris, sin calibración. A 30 cuadros por segundo detecta nistagmos de hasta unos 3 Hz.
+Sin calibrar, los grados son aproximados: se calculan con un iris promedio. Con la hoja impresa (`web/hoja-calibracion.pdf`) se ajustan a cada paciente y se informa el error. A 30 cuadros por segundo detecta nistagmos de hasta unos 3 Hz.
 
 ## Cómo está hecho
 

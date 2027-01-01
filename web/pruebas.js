@@ -1,4 +1,6 @@
 // Qué se le muestra al paciente en cada prueba. Todo en grados; h + = derecha del paciente, v + = arriba.
+import { partesCalibracion } from './calibrar.js';
+
 const ESPERA_S = 0.8; // inicio de cada parte que no se mide: el ojo recién llega
 
 export const PRUEBAS = {
@@ -7,13 +9,15 @@ export const PRUEBAS = {
   optocinetico: { nombre: 'Optocinético', que: '32 s · barras a ambos lados', ayuda: 'Se miran las barras al centro de la pantalla, sin elegir una para seguirla hasta el borde.' },
   pendular: { nombre: 'Pendular', que: '28 s · seguir un punto', ayuda: 'Se sigue el punto con los ojos, sin mover la cabeza.' },
   sacadas: { nombre: 'Sacadas', que: '30 s · un punto que salta', ayuda: 'Se mira el punto lo antes posible cada vez que cambia de lugar.' },
+  calibracion: { nombre: 'Calibración', aparte: true, ayuda: 'El paciente mira en la hoja el número que se nombra, sin mover la cabeza. El celular va debajo de la hoja.' },
 };
 
 /** Partes de una prueba, con sus tiempos en s desde el inicio de la grabación. `medio`: medio ancho de la pantalla en grados. */
-export function planear(tipo, { velocidad = 20, medio = 6 } = {}, azar = Math.random) {
+export function planear(tipo, { velocidad = 20, medio = 6, hoja } = {}, azar = Math.random) {
   const amplitud = Math.round(Math.min(10, 0.8 * medio) * 10) / 10;
   let partes;
-  if (tipo === 'espontaneo') partes = [
+  if (tipo === 'calibracion') partes = partesCalibracion(hoja);
+  else if (tipo === 'espontaneo') partes = [
     { nombre: 'Mirando el punto', dura: 15, voz: 'Mire el punto', dibujo: 'punto' },
     { nombre: 'Sin punto', dura: 15, voz: 'Siga mirando al frente', dibujo: 'nada' },
   ];
@@ -42,7 +46,8 @@ export function planear(tipo, { velocidad = 20, medio = 6 } = {}, azar = Math.ra
 }
 
 /** Lugar del punto en grados al tiempo `t` de la grabación, o null si la parte no tiene un blanco que seguir. */
-export function objetivo(p, t) {
+export function objetivo(p, t, eje = 'h') {
+  if (p.blanco) return p.blanco[eje];
   if (p.hz) return p.amplitud * Math.sin(2 * Math.PI * p.hz * (t - p.t0));
   if (p.pasos) return p.pasos.findLast((s) => p.t0 + s.t <= t)?.x ?? 0;
   return null;
